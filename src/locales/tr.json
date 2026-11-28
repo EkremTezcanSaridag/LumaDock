@@ -1576,7 +1576,14 @@
     "pin": "Sabitle",
     "framed": "Çerçeveli",
     "framedCopied": "Çerçeveli ekran görüntüsü kopyalandı ✓",
-    "ocrCopied": "Kesit metni kopyalandı ✓"
+    "ocrCopied": "Kesit metni kopyalandı ✓",
+    "toolBox": "Kutu",
+    "toolArrow": "Ok",
+    "toolStep": "1,2,3",
+    "toolBlur": "Bulanık",
+    "toolUndo": "Geri Al",
+    "qrNotFound": "Seçilen alanda QR kod algılanamadı.",
+    "qrAdded": "QR koddan 2FA hesabı eklendi ✓"
   },
   "studio": {
     "mixerTitle": "Uygulama Bazlı Ses Mikseri",

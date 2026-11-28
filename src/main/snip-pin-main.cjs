@@ -146,7 +146,12 @@ function setupSnipAndPin(electron, deps) {
           framed: i18n.t('snip.framed'),
           copy: i18n.t('common.copy'),
           ocr: 'OCR',
-          ai: 'AI'
+          ai: 'AI',
+          toolRect: i18n.t('snip.toolBox'),
+          toolArrow: i18n.t('snip.toolArrow'),
+          toolStep: '1,2,3',
+          toolBlur: i18n.t('snip.toolBlur'),
+          toolUndo: i18n.t('snip.toolUndo')
         }
       });
     });
@@ -264,8 +269,13 @@ function setupSnipAndPin(electron, deps) {
       width: Math.max(4, Math.min(imgSize.width, Math.round(rect.width * scaleX))),
       height: Math.max(4, Math.min(imgSize.height, Math.round(rect.height * scaleY)))
     };
-    const cropped = image.crop(cropRect);
-    const pngBuf = cropped.toPNG();
+    let cropped = image.crop(cropRect);
+    let pngBuf = cropped.toPNG();
+    const annotMatch = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(payload?.annotatedDataUrl || ''));
+    if (annotMatch && annotMatch[1].length < 25 * 1024 * 1024) {
+      pngBuf = Buffer.from(annotMatch[1], 'base64');
+      cropped = nativeImage.createFromBuffer(pngBuf);
+    }
     const action = String(payload?.action || 'copy');
     const pinBounds = {
       x: displayBounds.x + rect.x,
@@ -275,6 +285,12 @@ function setupSnipAndPin(electron, deps) {
     };
     closeSnip();
 
+    if (action === 'qr-2fa') {
+      const qrText = String(payload?.qrText || '').trim().slice(0, 1000);
+      send('extras:snip-qr-2fa', { qrText });
+      if (!qrText) send('extras:toast', { text: i18n.t('snip.qrNotFound') });
+      return { ok: true, action, qrText };
+    }
     if (action === 'pin') {
       const id = createPinWindow(pngBuf, pinBounds);
       return { ok: true, action, id };

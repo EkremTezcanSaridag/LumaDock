@@ -1576,7 +1576,14 @@
     "pin": "Pin",
     "framed": "Framed",
     "framedCopied": "Framed screenshot copied ✓",
-    "ocrCopied": "Text copied from snip ✓"
+    "ocrCopied": "Text copied from snip ✓",
+    "toolBox": "Box",
+    "toolArrow": "Arrow",
+    "toolStep": "1,2,3",
+    "toolBlur": "Blur",
+    "toolUndo": "Undo",
+    "qrNotFound": "No QR code detected in selection.",
+    "qrAdded": "2FA account added from QR ✓"
   },
   "studio": {
     "mixerTitle": "Per-App Audio Mixer",

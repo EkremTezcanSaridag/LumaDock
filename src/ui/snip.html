@@ -14,17 +14,19 @@
     pointer-events: none; backdrop-filter: blur(8px);
   }
   #bar {
-    position: fixed; display: none; gap: 6px; padding: 6px 8px; border-radius: 14px;
+    position: fixed; display: none; gap: 5px; padding: 6px 8px; border-radius: 14px;
     background: rgba(16,19,16,.94); border: 1px solid rgba(255,255,255,.14);
-    box-shadow: 0 12px 32px rgba(0,0,0,.55); align-items: center; z-index: 20;
+    box-shadow: 0 12px 32px rgba(0,0,0,.55); align-items: center; z-index: 20; flex-wrap: wrap; max-width: 94vw;
   }
   #bar button {
     border: 1px solid rgba(255,255,255,.1); border-radius: 9px; background: #1a201a; color: #e8efe4;
-    padding: 6px 10px; font: 600 11.5px "Segoe UI",sans-serif; cursor: pointer; white-space: nowrap;
+    padding: 5px 9px; font: 600 11px "Segoe UI",sans-serif; cursor: pointer; white-space: nowrap;
   }
   #bar button:hover { background: #263025; color: #fff; }
+  #bar button.on { background: #2e3e29; color: #dff8ba; border-color: #c6e994; }
   #bar button.pri { background: #c6e994; color: #10180c; border-color: #c6e994; }
   #bar button.bad { background: rgba(255,95,86,.18); color: #ffb3ad; border-color: rgba(255,95,86,.35); }
+  #bar .sep { width: 1px; height: 18px; background: rgba(255,255,255,.12); margin: 0 2px; }
 </style>
 </head>
 <body>
@@ -32,9 +34,15 @@
   <canvas id="fx"></canvas>
   <div id="hint">Sürükleyerek alan seçin · Esc iptal</div>
   <div id="bar">
-    <button class="pri" data-act="pin">Sabitle</button>
-    <button data-act="framed">Çerçeveli</button>
-    <button data-act="copy">Kopyala</button>
+    <button data-tool="rect">Box</button>
+    <button data-tool="arrow">Arrow</button>
+    <button data-tool="step">1,2,3</button>
+    <button data-tool="blur">Blur</button>
+    <button data-tool="undo">Undo</button>
+    <span class="sep"></span>
+    <button class="pri" data-act="pin">Pin</button>
+    <button data-act="framed">Framed</button>
+    <button data-act="copy">Copy</button>
     <button data-act="ocr">OCR</button>
     <button data-act="ai">AI</button>
     <button class="bad" data-act="cancel">x</button>
@@ -50,6 +58,9 @@
   const fctx = fx.getContext('2d');
 
   let imgEl = null, scale = 1, drag = null, sel = null, autoAction = '';
+  let activeTool = ''; // '' | 'rect' | 'arrow' | 'step' | 'blur'
+  let annotations = [];
+  let annotDrag = null;
 
   function resizeCanvases() {
     bg.width = Math.round(innerWidth * devicePixelRatio);
@@ -70,6 +81,90 @@
     return { x, y, w, h };
   }
 
+  function drawArrow(c, x0, y0, x1, y1, ox = 0, oy = 0, s = 1) {
+    const ax0 = (x0 - ox) * s, ay0 = (y0 - oy) * s;
+    const ax1 = (x1 - ox) * s, ay1 = (y1 - oy) * s;
+    const angle = Math.atan2(ay1 - ay0, ax1 - ax0);
+    const head = 13 * s;
+    c.strokeStyle = '#ff4d4f';
+    c.fillStyle = '#ff4d4f';
+    c.lineWidth = 3 * s;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(ax0, ay0);
+    c.lineTo(ax1, ay1);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(ax1, ay1);
+    c.lineTo(ax1 - head * Math.cos(angle - Math.PI / 6), ay1 - head * Math.sin(angle - Math.PI / 6));
+    c.lineTo(ax1 - head * Math.cos(angle + Math.PI / 6), ay1 - head * Math.sin(angle + Math.PI / 6));
+    c.closePath();
+    c.fill();
+  }
+
+  function drawAnnotationsTo(c, ox, oy, s, sourceCanvas) {
+    const list = annotDrag ? [...annotations, annotDrag] : annotations;
+    let stepNum = 0;
+    for (const a of list) {
+      if (a.type === 'blur') {
+        const bx = Math.round((Math.min(a.x0, a.x1) - ox) * s);
+        const by = Math.round((Math.min(a.y0, a.y1) - oy) * s);
+        const bw = Math.max(4, Math.round(Math.abs(a.x1 - a.x0) * s));
+        const bh = Math.max(4, Math.round(Math.abs(a.y1 - a.y0) * s));
+        const pxX = Math.max(0, Math.round(Math.min(a.x0, a.x1) * devicePixelRatio));
+        const pxY = Math.max(0, Math.round(Math.min(a.y0, a.y1) * devicePixelRatio));
+        const pxW = Math.max(2, Math.round(Math.abs(a.x1 - a.x0) * devicePixelRatio));
+        const pxH = Math.max(2, Math.round(Math.abs(a.y1 - a.y0) * devicePixelRatio));
+        const tiny = document.createElement('canvas');
+        tiny.width = Math.max(2, Math.round(pxW / 12));
+        tiny.height = Math.max(2, Math.round(pxH / 12));
+        const tc = tiny.getContext('2d');
+        tc.drawImage(sourceCanvas, pxX, pxY, pxW, pxH, 0, 0, tiny.width, tiny.height);
+        c.save();
+        c.imageSmoothingEnabled = false;
+        c.drawImage(tiny, 0, 0, tiny.width, tiny.height, bx, by, bw, bh);
+        c.restore();
+      } else if (a.type === 'rect') {
+        const rx = (Math.min(a.x0, a.x1) - ox) * s;
+        const ry = (Math.min(a.y0, a.y1) - oy) * s;
+        const rw = Math.abs(a.x1 - a.x0) * s;
+        const rh = Math.abs(a.y1 - a.y0) * s;
+        c.strokeStyle = '#ff4d4f';
+        c.lineWidth = 2.6 * s;
+        c.strokeRect(rx, ry, rw, rh);
+      } else if (a.type === 'arrow') {
+        drawArrow(c, a.x0, a.y0, a.x1, a.y1, ox, oy, s);
+      } else if (a.type === 'step') {
+        stepNum++;
+        const cx = (a.x0 - ox) * s, cy = (a.y0 - oy) * s, rad = 11 * s;
+        c.beginPath();
+        c.arc(cx, cy, rad, 0, Math.PI * 2);
+        c.fillStyle = '#c6e994';
+        c.fill();
+        c.lineWidth = 1.5 * s;
+        c.strokeStyle = '#10180c';
+        c.stroke();
+        c.fillStyle = '#10180c';
+        c.font = `700 ${Math.round(12 * s)}px Segoe UI, sans-serif`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(String(stepNum), cx, cy + 0.5 * s);
+      }
+    }
+  }
+
+  function renderAnnotatedCrop(r) {
+    const sx = Math.round(r.x * devicePixelRatio), sy = Math.round(r.y * devicePixelRatio);
+    const sw = Math.max(1, Math.round(r.w * devicePixelRatio)), sh = Math.max(1, Math.round(r.h * devicePixelRatio));
+    const crop = document.createElement('canvas');
+    crop.width = sw;
+    crop.height = sh;
+    const c = crop.getContext('2d');
+    c.drawImage(bg, sx, sy, sw, sh, 0, 0, sw, sh);
+    if (annotations.length) drawAnnotationsTo(c, r.x, r.y, devicePixelRatio, bg);
+    return crop;
+  }
+
   function drawOverlay() {
     fctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     fctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -78,14 +173,17 @@
     const r = normRect(sel || drag);
     if (r && r.w > 4 && r.h > 4) {
       fctx.clearRect(r.x, r.y, r.w, r.h);
+      drawAnnotationsTo(fctx, 0, 0, 1, bg);
       fctx.strokeStyle = '#c6e994';
       fctx.lineWidth = 2;
       fctx.strokeRect(r.x, r.y, r.w, r.h);
-      const dim = `${Math.round(r.w)} × ${Math.round(r.h)}`;
+      const dim = `${Math.round(r.w)} x ${Math.round(r.h)}`;
       fctx.fillStyle = 'rgba(14,17,14,.9)';
-      fctx.fillRect(r.x, Math.max(4, r.y - 24), 76, 20);
+      fctx.fillRect(r.x, Math.max(4, r.y - 24), 84, 20);
       fctx.fillStyle = '#dff8ba';
       fctx.font = '600 11px Segoe UI, sans-serif';
+      fctx.textAlign = 'left';
+      fctx.textBaseline = 'alphabetic';
       fctx.fillText(dim, r.x + 7, Math.max(18, r.y - 10));
     }
   }
@@ -93,7 +191,7 @@
   function placeBar(r) {
     if (!r || r.w < 12 || r.h < 12) { bar.style.display = 'none'; return; }
     bar.style.display = 'flex';
-    const bw = bar.offsetWidth || 360, bh = bar.offsetHeight || 38;
+    const bw = bar.offsetWidth || 520, bh = bar.offsetHeight || 38;
     const bx = Math.max(8, Math.min(innerWidth - bw - 8, r.x + r.w - bw));
     const below = r.y + r.h + 10 + bh <= innerHeight - 8;
     const by = below ? r.y + r.h + 10 : Math.max(8, r.y - bh - 10);
@@ -102,8 +200,8 @@
   }
 
   function makeFramedDataUrl(r) {
-    const sx = Math.round(r.x * devicePixelRatio), sy = Math.round(r.y * devicePixelRatio);
-    const sw = Math.max(1, Math.round(r.w * devicePixelRatio)), sh = Math.max(1, Math.round(r.h * devicePixelRatio));
+    const crop = renderAnnotatedCrop(r);
+    const sw = crop.width, sh = crop.height;
     const pad = Math.round(Math.max(24, Math.min(54, Math.min(sw, sh) * 0.14)));
     const out = document.createElement('canvas');
     out.width = sw + pad * 2;
@@ -129,41 +227,111 @@
     c.beginPath();
     c.roundRect(pad, pad, sw, sh, rad);
     c.clip();
-    c.drawImage(bg, sx, sy, sw, sh, pad, pad, sw, sh);
+    c.drawImage(crop, 0, 0, sw, sh, pad, pad, sw, sh);
     c.restore();
     return out.toDataURL('image/png');
   }
 
+  function pointInside(r, x, y) {
+    return Boolean(r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+  }
+
   fx.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
+    const curSel = normRect(sel);
+    if (activeTool && curSel && pointInside(curSel, e.clientX, e.clientY)) {
+      if (activeTool === 'step') {
+        annotations.push({ type: 'step', x0: e.clientX, y0: e.clientY });
+        drawOverlay();
+        return;
+      }
+      annotDrag = { type: activeTool, x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+      drawOverlay();
+      return;
+    }
     sel = null;
+    annotations = [];
+    annotDrag = null;
     bar.style.display = 'none';
     drag = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     drawOverlay();
   });
 
   window.addEventListener('pointermove', e => {
+    if (annotDrag) {
+      annotDrag.x1 = e.clientX;
+      annotDrag.y1 = e.clientY;
+      drawOverlay();
+      return;
+    }
     if (!drag) return;
     drag.x1 = e.clientX;
     drag.y1 = e.clientY;
     drawOverlay();
   });
 
-  window.addEventListener('pointerup', () => {
+  window.addEventListener('pointerup', async () => {
+    if (annotDrag) {
+      if (Math.hypot(annotDrag.x1 - annotDrag.x0, annotDrag.y1 - annotDrag.y0) > 4) {
+        annotations.push(annotDrag);
+      }
+      annotDrag = null;
+      drawOverlay();
+      return;
+    }
     if (!drag) return;
     const r = normRect(drag);
     sel = drag;
     drag = null;
     if (!r || r.w < 12 || r.h < 12) { sel = null; drawOverlay(); return; }
     drawOverlay();
+    const rectPayload = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) };
     if (autoAction === 'ocr') {
-      api.snipComplete({ action: 'ocr', rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) } });
+      api.snipComplete({ action: 'ocr', rect: rectPayload });
+      return;
+    }
+    if (autoAction === 'qr-2fa') {
+      let qrText = '';
+      try {
+        if (typeof window.BarcodeDetector === 'function') {
+          const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+          const crop = renderAnnotatedCrop(r);
+          let found = await det.detect(crop);
+          if (!found?.length) {
+            const pad = 24;
+            const padded = document.createElement('canvas');
+            padded.width = crop.width + pad * 2;
+            padded.height = crop.height + pad * 2;
+            const pc = padded.getContext('2d');
+            pc.fillStyle = '#ffffff';
+            pc.fillRect(0, 0, padded.width, padded.height);
+            pc.drawImage(crop, pad, pad);
+            found = await det.detect(padded);
+          }
+          qrText = found?.[0]?.rawValue || '';
+        }
+      } catch {}
+      api.snipComplete({ action: 'qr-2fa', qrText, rect: rectPayload });
       return;
     }
     placeBar(r);
   });
 
   bar.addEventListener('click', e => {
+    const toolBtn = e.target.closest('button[data-tool]');
+    if (toolBtn) {
+      const tool = toolBtn.dataset.tool;
+      if (tool === 'undo') {
+        annotations.pop();
+        drawOverlay();
+        return;
+      }
+      activeTool = activeTool === tool ? '' : tool;
+      for (const b of bar.querySelectorAll('button[data-tool]')) {
+        if (b.dataset.tool !== 'undo') b.classList.toggle('on', b.dataset.tool === activeTool);
+      }
+      return;
+    }
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const act = btn.dataset.act;
@@ -172,14 +340,24 @@
     if (!r) return;
     const payload = { action: act, rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) } };
     if (act === 'framed') payload.framedDataUrl = makeFramedDataUrl(r);
+    else if (annotations.length && (act === 'copy' || act === 'pin')) payload.annotatedDataUrl = renderAnnotatedCrop(r).toDataURL('image/png');
     api.snipComplete(payload);
   });
 
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape') api.snipCancel();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && annotations.length) {
+      annotations.pop();
+      drawOverlay();
+      return;
+    }
     if (e.key === 'Enter' && sel) {
       const r = normRect(sel);
-      if (r && r.w >= 12) api.snipComplete({ action: 'pin', rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) } });
+      if (r && r.w >= 12) {
+        const payload = { action: 'pin', rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) } };
+        if (annotations.length) payload.annotatedDataUrl = renderAnnotatedCrop(r).toDataURL('image/png');
+        api.snipComplete(payload);
+      }
     }
   });
 
@@ -192,6 +370,11 @@
       hint.textContent = data.labels.hint || hint.textContent;
       for (const b of bar.querySelectorAll('button[data-act]')) {
         if (data.labels[b.dataset.act]) b.textContent = data.labels[b.dataset.act];
+      }
+      const toolMap = { rect: 'toolRect', arrow: 'toolArrow', step: 'toolStep', blur: 'toolBlur', undo: 'toolUndo' };
+      for (const b of bar.querySelectorAll('button[data-tool]')) {
+        const k = toolMap[b.dataset.tool];
+        if (k && data.labels[k]) b.textContent = data.labels[k];
       }
     }
     const img = new Image();

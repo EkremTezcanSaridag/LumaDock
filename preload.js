@@ -197,6 +197,7 @@
     onToast: callback => subscribe('extras:toast', callback),
     onPins: callback => subscribe('extras:pins', callback),
     onSnipAi: callback => subscribe('extras:snip-ai', callback),
+    onSnipQr2fa: callback => subscribe('extras:snip-qr-2fa', callback),
     commandEval: query => ipcRenderer.invoke('extras:eval', { query }),
     translateText: (text, from, to) => ipcRenderer.invoke('extras:translate', { text, from, to }),
     copyText: text => ipcRenderer.invoke('extras:copy-text', { text }),
