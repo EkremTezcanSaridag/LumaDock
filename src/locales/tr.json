@@ -1729,6 +1729,8 @@
     "longestStreak": "En Uzun",
     "yearTotal": "Yıllık Toplam",
     "noPrs": "Aktif Pull Request bulunamadı.",
+    "reviewRequested": "İnceleme Bekleyenler",
+    "analyzeCi": "AI",
     "noIssues": "Aktif Issue bulunamadı.",
     "recentStars": "Son Yıldız Verenler",
     "followingTitle": "Takip Edilenler Akışı",

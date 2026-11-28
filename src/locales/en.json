@@ -1729,6 +1729,8 @@
     "longestStreak": "Longest",
     "yearTotal": "1 Year",
     "noPrs": "No active pull requests found.",
+    "reviewRequested": "Review Requested",
+    "analyzeCi": "AI",
     "noIssues": "No active issues found.",
     "recentStars": "Recent Stargazers",
     "followingTitle": "Following Activity",

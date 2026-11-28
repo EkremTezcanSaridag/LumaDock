@@ -244,6 +244,13 @@
     if (ctxState.caffeine) return { label: 'Keep-Awake', color: '#c6e994', view: 'studio' };
     return null;
   };
+  window.__lumadockOpenRelayWithText = txt => {
+    relayText = String(txt || '');
+    relayTab = 'relay';
+    setMode('expanded');
+    setView('relay');
+    render();
+  };
   window.__lumadockContextState = () => ctxState;
   window.__lumadockStudioOpen = (v, sub) => {
     if (sub) {

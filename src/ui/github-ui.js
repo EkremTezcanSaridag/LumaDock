@@ -13,8 +13,8 @@
   style.textContent = `
 #lumadock-github{position:absolute;z-index:60;display:none;color:#f4f7ef;font:12px/1.4 "Segoe UI Variable Text","Segoe UI",sans-serif;pointer-events:auto}
 #lumadock-github *{box-sizing:border-box}
-#lumadock-github .gh-tabs{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
-#lumadock-github .gh-btn{border:1px solid rgba(255,255,255,.1);border-radius:10px;background:#171c17;color:#dfe7da;padding:5px 10px;font:600 11px "Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}
+#lumadock-github .gh-tabs{display:flex;gap:4px;margin-top:8px;flex-wrap:nowrap;flex:none}
+#lumadock-github .gh-btn{border:1px solid rgba(255,255,255,.1);border-radius:10px;background:#171c17;color:#dfe7da;padding:4px 8px;font:600 10.5px "Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}
 #lumadock-github .gh-btn:hover{background:#232b22;color:#fff}
 #lumadock-github .gh-btn.on,#lumadock-github .gh-btn.pri{background:#c6e994;color:#11180d;border-color:#c6e994}
 #lumadock-github .gh-btn.bad{background:rgba(255,95,86,.14);border-color:rgba(255,95,86,.35);color:#ffaba3}
@@ -61,7 +61,7 @@
         if (g.ok) window.dispatchEvent(new CustomEvent('lumadock:github-stats', { detail: g }));
       }
       if (l?.ok) gitLocal = l.git || null;
-      if (u?.ok) uptimeList = u.monitors || [];
+      if (u?.ok) uptimeList = u.items || u.monitors || [];
     } finally {
       loading = false;
       render();
@@ -70,7 +70,8 @@
 
   api.onUptimeAlert?.(a => {
     if (!a) return;
-    window.__lumadockBuddyBurst?.(a.up ? 'happy' : 'surprised', `${a.name}: ${a.up ? 'UP' : 'DOWN'}`, 5000, a.up ? '#22e05a' : '#ff3b3b');
+    const isUp = Boolean(a.ok ?? a.up);
+    window.__lumadockBuddyBurst?.(isUp ? 'happy' : 'surprised', `${a.name}: ${isUp ? 'UP' : 'DOWN'}`, 5000, isUp ? '#22e05a' : '#ff3b3b');
   });
 
   setTimeout(() => refresh(false), 3000);
@@ -78,6 +79,9 @@
 
   function render() {
     if ((typeof currentView !== 'undefined' ? currentView : '') !== VIEW) return;
+    const keepFocusId = document.activeElement?.id;
+    const keepStart = document.activeElement?.selectionStart;
+    const prevScrolls = [...root.querySelectorAll('.gh-card')].map(el => el.scrollTop);
     const g = ghData;
     const tabs = `<div class="gh-tabs">
       <button type="button" class="gh-btn ${ghTab === 'overview' ? 'on' : ''}" data-gtab="overview">${esc(t('githubPage.tabOverview'))}</button>
@@ -116,7 +120,12 @@
         </div>
       </div>`;
     } else if (ghTab === 'prs') {
-      const prsHtml = (g.prs || []).slice(0, 12).map(p => `<div class="gh-row" data-url="${esc(p.url)}"><div style="min-width:0;flex:1"><b>#${esc(String(p.number || ''))} ${esc(p.title)}</b><small>${esc(p.repo)}${p.draft ? ' · draft' : ''}</small></div><small>${esc(t('common.open'))}</small></div>`).join('') || `<small style="color:#8f998d">${esc(t('githubPage.noPrs'))}</small>`;
+      const revList = g.reviewPrs || [];
+      const revHtml = revList.length
+        ? `<small style="color:#ffd28a;font-weight:700">${esc(t('githubPage.reviewRequested'))} (${revList.length})</small>` +
+          revList.slice(0, 6).map(p => `<div class="gh-row" style="border:1px solid rgba(255,210,138,.25)" data-url="${esc(p.url)}"><div style="min-width:0;flex:1"><b>#${esc(String(p.number || ''))} ${esc(p.title)}</b><small>${esc(p.repo)}</small></div><small>${esc(t('common.open'))}</small></div>`).join('')
+        : '';
+      const prsHtml = revHtml + ((g.prs || []).slice(0, 12).map(p => `<div class="gh-row" data-url="${esc(p.url)}"><div style="min-width:0;flex:1"><b>#${esc(String(p.number || ''))} ${esc(p.title)}</b><small>${esc(p.repo)}${p.draft ? ' · draft' : ''}</small></div><small>${esc(t('common.open'))}</small></div>`).join('') || (revList.length ? '' : `<small style="color:#8f998d">${esc(t('githubPage.noPrs'))}</small>`));
       const issHtml = (g.issues || []).slice(0, 12).map(i => `<div class="gh-row" data-url="${esc(i.url)}"><div style="min-width:0;flex:1"><b>#${esc(String(i.number || ''))} ${esc(i.title)}</b><small>${esc(i.repo)}</small></div><small>${esc(t('common.open'))}</small></div>`).join('') || `<small style="color:#8f998d">${esc(t('githubPage.noIssues'))}</small>`;
       body = `<div class="gh-cols"><div class="gh-card"><h4>Pull Requests (${(g.prs || []).length})</h4>${prsHtml}</div><div class="gh-card"><h4>Issues (${(g.issues || []).length})</h4>${issHtml}</div></div>`;
     } else if (ghTab === 'social') {
@@ -124,8 +133,13 @@
       const folHtml = (g.followingEvents || g.following || []).slice(0, 15).map(f => `<div class="gh-row" data-url="${esc(f.url)}"><div style="min-width:0;flex:1"><b>${esc(f.actor)}</b> <small>${esc(f.detail || f.action)} · ${esc(f.repo)}</small></div></div>`).join('') || `<small style="color:#8f998d">${esc(t('githubPage.noFollowing'))}</small>`;
       body = `<div class="gh-cols"><div class="gh-card"><h4>${esc(t('githubPage.recentStars'))}</h4>${starsHtml}</div><div class="gh-card"><h4>${esc(t('githubPage.followingTitle'))}</h4>${folHtml}</div></div>`;
     } else {
-      const runsHtml = (g.workflowRuns || []).slice(0, 8).map(w => `<div class="gh-row" data-url="${esc(w.url)}"><div><b>${esc(w.repo)}</b> <small>${esc(w.name)}</small></div><b style="color:${w.conclusion === 'success' ? '#8fd65a' : w.conclusion === 'failure' ? '#ff8a8a' : '#ffd28a'}">${esc(w.conclusion || w.status)}</b></div>`).join('') || `<small style="color:#8f998d">${esc(t('githubPage.noCi'))}</small>`;
-      const upHtml = uptimeList.map(u => `<div class="gh-row"><div><b>${esc(u.name)}</b> <small>${esc(u.url)} (${u.latencyMs || 0}ms)</small></div><div style="display:flex;align-items:center;gap:5px"><b style="color:${u.lastOk ? '#8fd65a' : '#ff8a8a'}">${u.lastStatus || (u.lastOk ? 'UP' : 'ERR')}</b><button type="button" class="gh-btn bad" data-up-del="${esc(u.id)}">x</button></div></div>`).join('') || `<small style="color:#8f998d">${esc(t('powerTools.uptimeEmpty'))}</small>`;
+      const runsHtml = (g.workflowRuns || []).slice(0, 8).map(w => `<div class="gh-row" data-url="${esc(w.url)}"><div><b>${esc(w.repo)}</b> <small>${esc(w.name)}</small></div><div style="display:flex;align-items:center;gap:5px"><b style="color:${w.conclusion === 'success' ? '#8fd65a' : w.conclusion === 'failure' ? '#ff8a8a' : '#ffd28a'}">${esc(w.conclusion || w.status)}</b>${w.conclusion === 'failure' && w.id ? `<button type="button" class="gh-btn pri" data-ci-ai-repo="${esc(w.repo)}" data-ci-ai-id="${esc(w.id)}">${esc(t('githubPage.analyzeCi'))}</button>` : ''}</div></div>`).join('') || `<small style="color:#8f998d">${esc(t('githubPage.noCi'))}</small>`;
+      const upHtml = uptimeList.map(u => {
+        const isUp = u.ok ?? u.lastOk;
+        const code = u.statusCode ?? u.lastStatus;
+        const ms = u.ms ?? u.latencyMs ?? 0;
+        return `<div class="gh-row"><div><b>${esc(u.name)}</b> <small>${esc(u.url)} (${ms}ms)</small></div><div style="display:flex;align-items:center;gap:5px"><b style="color:${isUp ? '#8fd65a' : '#ff8a8a'}">${code || (isUp ? 'UP' : 'ERR')}</b><button type="button" class="gh-btn bad" data-up-del="${esc(u.id)}">x</button></div></div>`;
+      }).join('') || `<small style="color:#8f998d">${esc(t('powerTools.uptimeEmpty'))}</small>`;
       body = `<div class="gh-cols">
         <div class="gh-card"><h4>GitHub Actions</h4>${runsHtml}</div>
         <div class="gh-card">
@@ -137,6 +151,12 @@
     }
 
     root.innerHTML = `<div class="tc-page-head"><div><p class="tc-page-title">${esc(t('appsDir.githubName'))}</p><p class="tc-page-sub">${esc(t('githubPage.sub'))}</p></div>${tabs}</div>${body}`;
+    const cards = [...root.querySelectorAll('.gh-card')];
+    prevScrolls.forEach((top, i) => { if (cards[i]) cards[i].scrollTop = top; });
+    if (keepFocusId) {
+      const el = root.querySelector('#' + keepFocusId);
+      if (el) { el.focus(); try { if (el.setSelectionRange) el.setSelectionRange(keepStart, keepStart); } catch {} }
+    }
   }
 
   root.addEventListener('input', e => {
@@ -146,15 +166,27 @@
   root.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (b) {
+      if (b.dataset.ciAiRepo && b.dataset.ciAiId) {
+        e.stopPropagation();
+        b.disabled = true;
+        try {
+          const r = await api.githubRunLog?.(b.dataset.ciAiRepo, Number(b.dataset.ciAiId));
+          if (r?.ok && r.summary) window.__lumadockOpenRelayWithText?.(r.summary);
+          else window.__lumadockFlash?.(r?.error || 'Log error', 1800);
+        } finally {
+          b.disabled = false;
+        }
+        return;
+      }
       if (b.dataset.gtab) { ghTab = b.dataset.gtab; render(); return; }
       if (b.dataset.grefresh) { await refresh(true); return; }
       if (b.dataset.openSettings) { api.settingsOpen?.(b.dataset.openSettings); return; }
-      if (b.dataset.upDel) { const r = await api.uptimeDel?.(b.dataset.upDel); if (r?.ok) uptimeList = r.monitors || []; render(); return; }
-      if (b.dataset.upCheck) { const r = await api.uptimeCheck?.(); if (r?.ok) uptimeList = r.monitors || []; render(); return; }
+      if (b.dataset.upDel) { const r = await api.uptimeDel?.(b.dataset.upDel); if (r?.ok) uptimeList = r.items || r.monitors || []; render(); return; }
+      if (b.dataset.upCheck) { const r = await api.uptimeCheck?.(); if (r?.ok) uptimeList = r.items || r.monitors || []; render(); return; }
       if (b.dataset.upAdd && upName.trim() && upUrl.trim()) {
         const r = await api.uptimeAdd?.({ name: upName.trim(), url: upUrl.trim() });
         upName = ''; upUrl = '';
-        if (r?.ok) uptimeList = r.monitors || [];
+        if (r?.ok) uptimeList = r.items || r.monitors || [];
         render(); return;
       }
       return;
