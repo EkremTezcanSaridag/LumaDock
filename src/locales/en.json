@@ -1553,6 +1553,7 @@
     "downloadingUpdate": "Downloading update…",
     "updateReady": "Update ready, installing…",
     "downloadFailed": "Download failed: {status}",
+    "checksumUnavailable": "Update checksum verification is unavailable.",
     "checksumMismatch": "Checksum mismatch for downloaded installer.",
     "openingDownloadPage": "Opening download page…",
     "onGithub": "View on GitHub",

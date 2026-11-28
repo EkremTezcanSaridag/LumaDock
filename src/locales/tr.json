@@ -1553,6 +1553,7 @@
     "downloadingUpdate": "Güncelleme indiriliyor…",
     "updateReady": "Güncelleme hazır, yükleniyor…",
     "downloadFailed": "İndirme başarısız: {status}",
+    "checksumUnavailable": "Güncelleme doğrulama toplamı alınamadı.",
     "checksumMismatch": "İndirilen kurulum dosyasının doğrulama toplamı eşleşmiyor.",
     "openingDownloadPage": "İndirme sayfası açılıyor…",
     "onGithub": "GitHub'da Görüntüle",
