@@ -164,6 +164,7 @@
     ocrFilePick: () => ipcRenderer.invoke('extras:ocr-file-pick'),
     onOcrResult: callback => subscribe('extras:ocr-result', callback),
     screenSourceGet: () => ipcRenderer.invoke('extras:screen-source-get'),
+    screenSourcesList: () => ipcRenderer.invoke('extras:screen-sources-list'),
     recordingSave: base64 => ipcRenderer.invoke('extras:recording-save', { base64 }),
     pinsList: () => ipcRenderer.invoke('extras:pins-list'),
     pinsClear: () => ipcRenderer.invoke('extras:pins-clear'),
