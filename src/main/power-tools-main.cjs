@@ -3,7 +3,7 @@
 // Encrypted 2FA (TOTP RFC 6238) & Secrets Vault (DPAPI safeStorage), Hardware Brightness (DDC/CI+WMI),
 // File Locksmith, Top CPU/RAM Processes, Docker Control, Site Uptime Watchdog,
 // Mini HTTP/API Runner + Local Webhook Catcher, Ping/Speedtest, and App/SSH/Project Launcher.
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -243,7 +243,8 @@ function setupPowerTools(electron, deps) {
   handle('power:secret-add', async payload => {
     const name = String(payload?.name || '').trim().slice(0, 48);
     const value = String(payload?.value || '').slice(0, 12000);
-    const category = ['api', 'env', 'ssh', 'note'].includes(payload?.category) ? payload.category : 'api';
+    const rawCat = String(payload?.category || '').trim().slice(0, 20);
+    const category = /^[\w .-]{1,20}$/.test(rawCat) ? rawCat : 'API Key';
     if (!name || !value.trim()) throw new Error('Name & secret required.');
     const entry = { id: 'sec-' + crypto.randomBytes(4).toString('hex'), name, category, valueEnc: encrypt(value), createdAt: Date.now() };
     secretsList = [entry, ...secretsList].slice(0, 60);
@@ -264,7 +265,7 @@ function setupPowerTools(electron, deps) {
   handle('power:password-gen', async payload => {
     const pw = generateSecurePassword(payload || {});
     if (payload?.copy) copySensitive(pw, 30);
-    return { password: pw };
+    return { password: pw, value: pw };
   });
   handle('power:qr-generate', async payload => {
     const txt = String(payload?.text || '').slice(0, 1200);
@@ -274,24 +275,45 @@ function setupPowerTools(electron, deps) {
 
   // ---------- 2. Hardware Brightness, Top Processes & File Locksmith ----------
   const PROTECTED_PROCS = new Set(['system', 'idle', 'smss', 'csrss', 'wininit', 'services', 'lsass', 'winlogon', 'dwm', 'svchost', 'explorer']);
-  handle('power:brightness-list', async () => execHwJson('brightness-list'));
+  async function listTopProcesses() {
+    if (process.platform === 'win32') {
+      const res = await execHwJson('top-procs');
+      const list = Array.isArray(res?.processes) ? res.processes : [];
+      return { ...res, processes: list, procs: list };
+    }
+    return { ok: true, processes: [], procs: [], unsupported: true };
+  }
+  async function findFileLocks(target) {
+    if (!target) return { ok: true, target: '', locks: [] };
+    if (process.platform === 'win32') return execHwJson('file-locks', target);
+    return { ok: true, target, locks: [], unsupported: true };
+  }
+  handle('power:brightness-list', async () => {
+    if (process.platform !== 'win32') return { ok: true, monitors: [], unsupported: true };
+    const res = await execHwJson('brightness-list');
+    const monitors = (Array.isArray(res?.monitors) ? res.monitors : []).map(m => {
+      const val = Number(m.value ?? m.brightness ?? 0);
+      return { ...m, value: val, brightness: val };
+    });
+    return { ...res, monitors };
+  });
   handle('power:brightness-set', async payload => execHwJson('brightness-set', String(payload?.id || 'all').slice(0, 32), Number(payload?.value ?? 70)));
-  handle('power:top-procs', async () => execHwJson('top-procs'));
+  handle('power:top-procs', async () => listTopProcesses());
   handle('power:proc-kill', async payload => {
     const pid = Number(payload?.pid);
     if (!Number.isSafeInteger(pid) || pid <= 4 || pid === process.pid) throw new Error('Protected PID.');
-    const snap = await execHwJson('top-procs');
+    const snap = await listTopProcesses();
     const hit = (snap.processes || []).find(p => Number(p.pid) === pid);
     if (hit && PROTECTED_PROCS.has(String(hit.name || '').toLowerCase())) throw new Error('Protected system process.');
     if (process.platform === 'win32') await execFileAsync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], 4500);
     else process.kill(pid, 'SIGKILL');
-    return execHwJson('top-procs');
+    return listTopProcesses();
   });
-  handle('power:file-locks', async payload => execHwJson('file-locks', String(payload?.path || '').slice(0, 500)));
+  handle('power:file-locks', async payload => findFileLocks(String(payload?.path || '').slice(0, 500)));
   handle('power:file-locks-pick', async () => {
     const pick = await dialog.showOpenDialog({ properties: ['openFile'] });
     if (pick.canceled || !pick.filePaths?.[0]) return { cancelled: true, locks: [] };
-    const r = await execHwJson('file-locks', pick.filePaths[0]);
+    const r = await findFileLocks(pick.filePaths[0]);
     return { ...r, path: pick.filePaths[0] };
   });
 
@@ -302,7 +324,16 @@ function setupPowerTools(electron, deps) {
       const containers = out.split(/\r?\n/).filter(Boolean).map(line => {
         try {
           const j = JSON.parse(line);
-          return { id: String(j.ID || ''), name: String(j.Names || ''), image: String(j.Image || ''), state: String(j.State || ''), status: String(j.Status || ''), ports: String(j.Ports || '') };
+          const state = String(j.State || '');
+          return {
+            id: String(j.ID || ''),
+            name: String(j.Names || ''),
+            image: String(j.Image || ''),
+            state,
+            running: state.toLowerCase() === 'running',
+            status: String(j.Status || ''),
+            ports: String(j.Ports || '')
+          };
         } catch { return null; }
       }).filter(Boolean).slice(0, 20);
       return { available: true, containers };
@@ -341,9 +372,9 @@ function setupPowerTools(electron, deps) {
     const ms = Date.now() - t0;
     const prev = uptimeResults.get(m.id);
     const hist = [...(prev?.history || []), ok ? 1 : 0].slice(-12);
-    const next = { id: m.id, name: m.name, url: m.url, ok, statusCode, ms, checkedAt: Date.now(), history: hist };
+    const next = { id: m.id, name: m.name, url: m.url, ok, lastOk: ok, statusCode, lastStatus: statusCode, ms, latencyMs: ms, checkedAt: Date.now(), history: hist };
     if (prev && prev.ok !== ok) {
-      send?.('power:uptime-alert', next);
+      send?.('power:uptime-alert', { ...next, up: next.ok });
     }
     uptimeResults.set(m.id, next);
     return next;
@@ -356,10 +387,15 @@ function setupPowerTools(electron, deps) {
   const uptimeTimer = setInterval(() => { if (monitors.length) checkAllMonitors().catch(() => {}); }, 60000);
   uptimeTimer.unref?.();
 
-  handle('power:uptime-list', async () => ({
-    items: monitors.map(m => uptimeResults.get(m.id) || { ...m, ok: null, statusCode: 0, ms: 0, history: [] })
-  }));
-  handle('power:uptime-check', async () => ({ items: await checkAllMonitors() }));
+  const listMonitorsPayload = () => {
+    const items = monitors.map(m => uptimeResults.get(m.id) || { ...m, ok: null, lastOk: null, statusCode: 0, lastStatus: 0, ms: 0, latencyMs: 0, history: [] });
+    return { items, monitors: items };
+  };
+  handle('power:uptime-list', async () => listMonitorsPayload());
+  handle('power:uptime-check', async () => {
+    const items = await checkAllMonitors();
+    return { items, monitors: items };
+  });
   handle('power:uptime-add', async payload => {
     const url = String(payload?.url || '').trim();
     if (!/^https?:\/\/\S+/i.test(url)) throw new Error('Use http:// or https:// URL.');
@@ -369,16 +405,33 @@ function setupPowerTools(electron, deps) {
     monitors = [entry, ...monitors.filter(x => x.url !== url)].slice(0, 10);
     saveMonitors();
     await checkOneMonitor(entry);
-    return { items: monitors.map(m => uptimeResults.get(m.id) || m) };
+    return listMonitorsPayload();
   });
   handle('power:uptime-del', async payload => {
     monitors = monitors.filter(x => x.id !== payload?.id);
     uptimeResults.delete(payload?.id);
     saveMonitors();
-    return { items: monitors.map(m => uptimeResults.get(m.id) || m) };
+    return listMonitorsPayload();
   });
 
   // ---------- 5. Mini API Request Runner & Local Webhook Catcher ----------
+  async function readCappedText(res, maxBytes = 262144) {
+    const reader = res.body?.getReader?.();
+    if (!reader) return String(await res.text()).slice(0, 65000);
+    const chunks = [];
+    let total = 0;
+    try {
+      while (total < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const slice = total + value.byteLength > maxBytes ? value.subarray(0, maxBytes - total) : value;
+        chunks.push(Buffer.from(slice));
+        total += slice.byteLength;
+        if (total >= maxBytes) { try { await reader.cancel(); } catch {} break; }
+      }
+    } catch {}
+    return Buffer.concat(chunks).toString('utf8').slice(0, 65000);
+  }
   handle('power:http-send', async payload => {
     const url = String(payload?.url || '').trim();
     const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].includes(String(payload?.method || 'GET').toUpperCase())
@@ -397,14 +450,14 @@ function setupPowerTools(electron, deps) {
     }
     const res = await fetch(url, init);
     const ms = Date.now() - t0;
-    const raw = (await res.text()).slice(0, 65000);
+    const raw = await readCappedText(res, 262144);
     let formatted = raw, isJson = false;
     try { formatted = JSON.stringify(JSON.parse(raw), null, 2); isJson = true; } catch {}
     return { status: res.status, statusText: res.statusText, okHttp: res.ok, ms, body: formatted, isJson };
   });
 
   let hookServer = null, hookPort = 0, hookLogs = [];
-  const hookStatus = () => ({ active: Boolean(hookServer), url: hookServer ? `http://127.0.0.1:${hookPort}/hook` : '', logs: hookLogs });
+  const hookStatus = () => ({ active: Boolean(hookServer), running: Boolean(hookServer), url: hookServer ? `http://127.0.0.1:${hookPort}/hook` : '', logs: hookLogs, events: hookLogs });
   handle('power:webhook-status', async () => hookStatus());
   handle('power:webhook-start', async () => {
     if (hookServer) return hookStatus();
@@ -417,6 +470,7 @@ function setupPowerTools(electron, deps) {
           id: crypto.randomBytes(3).toString('hex'),
           method: req.method || 'GET',
           url: req.url || '/',
+          path: req.url || '/',
           headers: Object.entries(req.headers || {}).slice(0, 8).map(([k, v]) => `${k}: ${v}`).join('\n'),
           body: body.slice(0, 4000),
           at: Date.now()
@@ -540,6 +594,8 @@ function setupPowerTools(electron, deps) {
     const target = String(payload?.target || '').trim();
     if (!target) throw new Error('Empty target.');
     if (kind === 'app') {
+      const allowed = loadLauncherItems().some(it => it.kind === 'app' && it.target === target);
+      if (!allowed) throw new Error('Application path not in indexed launcher allowlist.');
       await shell.openPath(target);
       return { ok: true };
     }
@@ -550,7 +606,7 @@ function setupPowerTools(electron, deps) {
     if (kind === 'ssh' && /^[a-zA-Z0-9._@-]+$/.test(target)) {
       execFile('wt.exe', ['new-tab', 'ssh', target], { windowsHide: false }, err => {
         if (err && process.platform === 'win32') {
-          require('node:child_process').spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'ssh', target], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
+          spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'ssh', target], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
         }
       });
       return { ok: true };
