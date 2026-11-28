@@ -1774,6 +1774,11 @@
     "locksTab": "Dosya Kilidi",
     "locksSub": "Bir dosyayı kilitleyen işlemi bulun ve sonlandırın",
     "locksEmpty": "Dosya seçip Tarama yapın.",
+    "tunnelsTab": "SSH Tünelleri",
+    "tunnelsSub": "Yerel SSH port yönlendirme tünellerini yönetin",
+    "tunnelsEmpty": "Şu anda aktif SSH tüneli yok.",
+    "tunnelHostPh": "SSH host (ör. prod-box)",
+    "tunnelStart": "Yönlendir",
     "browse": "Gözat",
     "scan": "Tara",
     "uptimeEmpty": "Henüz izlenen servis yok."

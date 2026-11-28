@@ -297,6 +297,9 @@
     speedTest: () => ipcRenderer.invoke('power:speedtest'),
     launcherIndex: () => ipcRenderer.invoke('power:launcher-index'),
     launcherRun: payload => ipcRenderer.invoke('power:launcher-run', payload),
+    sshTunnelList: () => ipcRenderer.invoke('power:ssh-tunnel-list'),
+    sshTunnelStart: spec => ipcRenderer.invoke('power:ssh-tunnel-start', spec),
+    sshTunnelStop: id => ipcRenderer.invoke('power:ssh-tunnel-stop', { id }),
     devKitEval: payload => ipcRenderer.invoke('power:dev-kit', payload),
     settingsFrame: url => ipcRenderer.send('settings-app:frame', url), // the settings app's own Robo
     // packs (license-main.cjs): which paid apps are open

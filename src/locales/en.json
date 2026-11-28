@@ -1774,6 +1774,11 @@
     "locksTab": "File Locks",
     "locksSub": "Find which process is locking a file and terminate it",
     "locksEmpty": "Select a file and run Scan to check Windows locks.",
+    "tunnelsTab": "SSH Tunnels",
+    "tunnelsSub": "Manage SSH local port-forward tunnels",
+    "tunnelsEmpty": "No active SSH tunnels right now.",
+    "tunnelHostPh": "SSH host alias (e.g. prod-box)",
+    "tunnelStart": "Forward",
     "browse": "Browse",
     "scan": "Scan",
     "uptimeEmpty": "No endpoints monitored yet."

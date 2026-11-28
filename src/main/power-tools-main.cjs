@@ -150,6 +150,26 @@ function parseSshConfig(text) {
   return hosts.slice(0, 30);
 }
 
+function validateSshTunnelSpec(spec = {}) {
+  const host = String(spec?.host || '').trim();
+  if (!/^[a-zA-Z0-9._@-]{1,120}$/.test(host) || host.startsWith('-')) {
+    throw new Error('Invalid SSH host alias.');
+  }
+  const localPort = Number(spec?.localPort);
+  if (!Number.isInteger(localPort) || localPort < 1024 || localPort > 65535) {
+    throw new Error('Local port must be between 1024 and 65535.');
+  }
+  const remoteHost = String(spec?.remoteHost || '127.0.0.1').trim() || '127.0.0.1';
+  if (!/^[a-zA-Z0-9._:-]{1,120}$/.test(remoteHost) || remoteHost.startsWith('-')) {
+    throw new Error('Invalid remote target host.');
+  }
+  const remotePort = Number(spec?.remotePort);
+  if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) {
+    throw new Error('Remote port must be between 1 and 65535.');
+  }
+  return { host, localPort, remoteHost, remotePort };
+}
+
 function setupPowerTools(electron, deps) {
   const { app, clipboard, dialog, safeStorage, shell } = electron;
   const { handle, send, readJson, writeJson, devTools, suppressClipHistory, onAppQuit } = deps;
@@ -746,6 +766,39 @@ function setupPowerTools(electron, deps) {
     throw new Error('Invalid launcher target.');
   });
 
+  // ---------- 8. SSH Port-Forward Tunnel Manager ----------
+  const sshTunnels = new Map();
+  const listTunnels = () => [...sshTunnels.values()].map(t => ({
+    id: t.id, host: t.host, localPort: t.localPort, remoteHost: t.remoteHost, remotePort: t.remotePort, active: Boolean(t.proc && !t.proc.killed), status: t.status || 'running'
+  }));
+  handle('power:ssh-tunnel-list', async () => ({ items: listTunnels() }));
+  handle('power:ssh-tunnel-start', async payload => {
+    if (sshTunnels.size >= 8) throw new Error('Maximum 8 active SSH tunnels allowed.');
+    const spec = validateSshTunnelSpec(payload);
+    for (const t of sshTunnels.values()) {
+      if (t.localPort === spec.localPort) throw new Error(`Local port ${spec.localPort} already forwarded.`);
+    }
+    const id = 'tun-' + crypto.randomBytes(3).toString('hex');
+    const proc = spawn('ssh', [
+      '-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30',
+      '-L', `${spec.localPort}:${spec.remoteHost}:${spec.remotePort}`, spec.host
+    ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const entry = { id, ...spec, proc, status: 'running' };
+    proc.once('error', () => { sshTunnels.delete(id); });
+    proc.once('exit', () => { sshTunnels.delete(id); });
+    sshTunnels.set(id, entry);
+    return { tunnel: { id, ...spec, active: true, status: 'running' }, items: listTunnels() };
+  });
+  handle('power:ssh-tunnel-stop', async payload => {
+    const id = String(payload?.id || '');
+    const entry = sshTunnels.get(id);
+    if (entry) {
+      try { entry.proc?.kill(); } catch {}
+      sshTunnels.delete(id);
+    }
+    return { items: listTunnels() };
+  });
+
   // ---------- 10. DevKit (Cron Explainer & Safe Regex Tester) ----------
   handle('power:dev-kit', async payload => {
     const mode = String(payload?.mode || '');
@@ -763,6 +816,8 @@ function setupPowerTools(electron, deps) {
   onAppQuit?.(() => {
     clearTimeout(clearTimer);
     if (hookServer) { try { hookServer.close(); } catch {} hookServer = null; }
+    for (const entry of sshTunnels.values()) { try { entry.proc?.kill(); } catch {} }
+    sshTunnels.clear();
   });
 }
 
@@ -771,5 +826,6 @@ module.exports = {
   generateTotp,
   parseOtpAuthUri,
   generateSecurePassword,
-  parseSshConfig
+  parseSshConfig,
+  validateSshTunnelSpec
 };
