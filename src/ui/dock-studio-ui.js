@@ -200,15 +200,32 @@
     window.__lumadockBuddyBurst?.('curious', `${a.badge} · ${a.preview}`, 5000, '#7fd8ff');
     const btns = [];
     for (const id of (a.actions || []).slice(0, 3)) {
-      if (id === 'kill-port') btns.push({ label: t('studio.actInspectPort', { port: a.meta.port }), pri: true, run: () => setView('dev') });
+      if (id === 'kill-port') btns.push({
+        label: t('studio.actInspectPort', { port: a.meta.port }),
+        pri: true,
+        run: async () => {
+          const r = await api.portsGet?.().catch(() => null);
+          const match = (r?.ports || []).find(p => Number(p.port) === Number(a.meta.port));
+          if (match?.pid) {
+            await api.portKill?.(match.pid);
+            window.__lumadockFlash?.(`:${a.meta.port} killed (PID ${match.pid})`, 1800);
+          } else {
+            setMode('expanded');
+            setView('ports');
+          }
+        }
+      });
       else if (id === 'copy-decoded') btns.push({ label: t('studio.actCopyDecoded'), pri: true, run: async () => { await api.copyText?.(a.meta.pretty || a.meta.decoded); window.__lumadockFlash?.(t('common.copiedCheck'), 1600); } });
       else if (id === 'copy-pretty') btns.push({ label: t('studio.actFormatJson'), pri: true, run: async () => { await api.copyText?.(a.meta.pretty); window.__lumadockFlash?.(t('common.copiedCheck'), 1600); } });
+      else if (id === 'copy-ts') btns.push({ label: t('studio.actCopyTs'), run: async () => { await api.copyText?.(a.meta.tsInterface); window.__lumadockFlash?.(t('common.copiedCheck'), 1600); } });
       else if (id === 'copy-compact') btns.push({ label: t('studio.actMinifyJson'), run: async () => { await api.copyText?.(a.meta.compact); window.__lumadockFlash?.(t('common.copiedCheck'), 1600); } });
       else if (id === 'copy-date') btns.push({ label: t('studio.actCopyDate'), pri: true, run: async () => { await api.copyText?.(a.meta.local || a.meta.iso); window.__lumadockFlash?.(t('common.copiedCheck'), 1600); } });
       else if (id === 'save-color') btns.push({ label: t('studio.actSaveColor'), pri: true, run: async () => { await api.colorsAdd?.(a.meta.hex, a.meta.rgb); window.__lumadockFlash?.(a.meta.hex, 1600); } });
+      else if (id === 'copy-tailwind') btns.push({ label: a.meta.tailwind || 'Tailwind', run: async () => { await api.copyText?.(a.meta.tailwind); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); } });
       else if (id === 'copy-rgb') btns.push({ label: 'RGB', run: async () => { await api.copyText?.(a.meta.rgb); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); } });
       else if (id === 'copy-clean') btns.push({ label: t('studio.actCopyClean'), pri: true, run: async () => { await api.copyText?.(a.meta.clean); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); } });
       else if (id === 'open-url') btns.push({ label: t('common.open'), pri: true, run: () => api.openExternalUrl?.(a.meta.url) });
+      else if (id === 'make-qr') btns.push({ label: t('studio.actMakeQr'), run: () => { setMode('expanded'); window.__lumadockTools?.open('clips', 'qr', a.meta.url); } });
       else if (id === 'ask-ai') btns.push({ label: t('studio.askAi'), run: () => { relayText = ev.rawText || a.preview; setMode('expanded'); setView('relay'); } });
     }
     showStrip({ badge: a.badge, text: a.preview, buttons: btns }, 8000);
