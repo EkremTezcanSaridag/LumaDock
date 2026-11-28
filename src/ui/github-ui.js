@@ -204,15 +204,10 @@
     return baseExpanded(alpha);
   };
 
-  let shown = false;
-  (function position() {
-    const show = typeof currentView !== 'undefined' && currentView === VIEW && typeof mode !== 'undefined' && mode === 'expanded' && visual.width > 600 && visual.height > 245;
-    const disp = show ? 'block' : 'none';
-    if (root.style.display !== disp) root.style.display = disp;
-    if (show) {
-      window.__lumadockPage.place(root, contentRect());
-      if (!shown) { shown = true; refresh(false); }
-    } else shown = false;
-    requestAnimationFrame(position);
-  })();
+  window.__lumadockPage.mount({
+    root,
+    views: [VIEW],
+    minHeight: 245,
+    onEnter: () => refresh(false)
+  });
 })();

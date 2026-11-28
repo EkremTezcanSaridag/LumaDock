@@ -740,58 +740,38 @@
     };
   } catch {}
 
-  function loop() {
-    if (busy) {
-      const seconds = Math.floor(
-        (performance.now() - startedAt) / 1000
-      );
-
-      if (seconds !== elapsed) {
-        elapsed = seconds;
-
-        const label = root.querySelector('.tc-progress-meta');
-        if (label) label.textContent = meta();
-      }
-    }
-
-    let show = false;
-
-    try {
-      show =
-        currentView === 'project' &&
-        mode === 'expanded' &&
-        visual.width > 600 &&
-        visual.height > 230;
-    } catch {}
-
-    if (show) {
-      const area = contentRect();
-
-      root.style.display = 'block';
-      root.style.left = `${area.x + 88}px`;
-      root.style.top = `${area.y}px`;
-      root.style.width = `${Math.max(100, area.width - 88)}px`;
-      root.style.height = `${area.height}px`;
-
-      if (!visible) {
+  if (window.__lumadockPage?.mount) {
+    window.__lumadockPage.mount({
+      root,
+      views: ['project'],
+      minHeight: 230,
+      placeFn: (el, area) => {
+        el.style.left = `${area.x + 88}px`;
+        el.style.top = `${area.y}px`;
+        el.style.width = `${Math.max(100, area.width - 88)}px`;
+        el.style.height = `${area.height}px`;
+      },
+      onEnter: () => {
         visible = true;
         if (!loaded) load();
-      }
-    } else {
-      root.style.display = 'none';
-
-      if (visible) {
+      },
+      onLeave: () => {
         visible = false;
         focused(false);
+      },
+      onTick: () => {
+        if (busy) {
+          const seconds = Math.floor((performance.now() - startedAt) / 1000);
+          if (seconds !== elapsed) {
+            elapsed = seconds;
+            const label = root.querySelector('.tc-progress-meta');
+            if (label) label.textContent = meta();
+          }
+        }
+        try {
+          if (projectInput.style.display !== 'none') projectInput.style.display = 'none';
+        } catch {}
       }
-    }
-
-    try {
-      if (projectInput.style.display !== 'none') projectInput.style.display = 'none';
-    } catch {}
-
-    requestAnimationFrame(loop);
+    });
   }
-
-  requestAnimationFrame(loop);
 })();

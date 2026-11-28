@@ -289,16 +289,20 @@
     if (e.target.closest('[data-clear]')) api.clipsClear().then(r => { if (r.ok) { clips = []; render(true); } });
   });
 
-  let shown = '';
-  (function position() {
-    const view = currentView, show = ['clips', 'note'].includes(view) && mode === 'expanded' && visual.width > 600 && visual.height > 220;
-    const display = show ? 'block' : 'none'; if (root.style.display !== display) root.style.display = display;
-    if (show) {
-      window.__lumadockPage.place(root, contentRect());
-      if (shown !== view) { shown = view; lastRender = ''; root.innerHTML = ''; if (view === 'clips') loadClips(); render(true); }
-    } else shown = '';
-    requestAnimationFrame(position);
-  })();
+  let shown = false;
+  window.__lumadockPage.mount({
+    root,
+    views: ['clips', 'note'],
+    minHeight: 220,
+    onEnter: view => {
+      shown = true;
+      lastRender = '';
+      root.innerHTML = '';
+      if (view === 'clips') loadClips();
+      render(true);
+    },
+    onLeave: () => { shown = false; }
+  });
 
   api.onShortcut?.(view => {
     if (view === 'claude') { window.__lumadockMonitor?.open('claudecode'); return; }
@@ -310,10 +314,15 @@
     for (const [key, view] of [['clipsApp', 'clips'], ['noteApp', 'note']]) if (inside(e.clientX, e.clientY, hit[key])) { e.preventDefault(); e.stopImmediatePropagation(); setView(view); return; }
   }, true);
   window.__lumadockTools = {
-    open: (view, tab) => {
+    open: async (view, tab, qrPrefill) => {
       if (tab) {
         if (view === 'clips') clipsTab = tab;
         if (view === 'note') noteTab = tab;
+      }
+      if (view === 'clips' && tab === 'qr' && qrPrefill) {
+        qrInput = String(qrPrefill);
+        const r = await api.qrGenerate?.(qrInput).catch(() => null);
+        if (r?.ok) qrDataUrl = r.dataUrl || '';
       }
       setView(view);
       loadVault().then(() => render(true));
