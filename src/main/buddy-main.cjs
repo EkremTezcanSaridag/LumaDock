@@ -13,6 +13,7 @@ const { execFile, spawn } = require('node:child_process');
 const chatgpt = require('./chatgpt-provider');
 const { t, getLanguage, normalizeLang } = require('../shared/i18n.cjs');
 const { runOcrFromFile } = require('./dev-tools-main.cjs');
+const { captureDisplayImage } = require('./linux-helpers.cjs');
 let ai = null; // { resolveAIConfig, openAIRequest, extractResponseText } from project-mode-main.js
 
 let layer = null, layerDisplay = null, follow = null, lang = '';
@@ -267,14 +268,35 @@ function friendly(proc, title) {
 // moment it is left out of screen captures, so it still shows up in your own screen recordings.
 async function screenshot(point, area) {
   const shotRect = screen.dipToScreenRect(null, area), file = path.join(os.tmpdir(), 'lumadock-buddy.png');
+  const disp = screen.getDisplayNearestPoint(point);
   layer.setContentProtection(true);
   await new Promise(r => setTimeout(r, 30));
+  let img = null;
   try {
     fs.rmSync(file, { force: true });
-    const done = await see(`shot ${shotRect.x} ${shotRect.y} ${shotRect.width} ${shotRect.height} ${file}`, 8000);
-    if (!done.ok || !fs.existsSync(file)) return null;
+    if (process.platform === 'win32') {
+      const done = await see(`shot ${shotRect.x} ${shotRect.y} ${shotRect.width} ${shotRect.height} ${file}`, 8000);
+      if (!done.ok || !fs.existsSync(file)) return null;
+      img = nativeImage.createFromPath(file);
+    } else if (process.platform === 'linux') {
+      const full = await captureDisplayImage({ desktopCapturer, nativeImage }, disp);
+      if (!full) return null;
+      const sz = full.getSize();
+      const sx = sz.width / Math.max(1, disp.bounds.width);
+      const sy = sz.height / Math.max(1, disp.bounds.height);
+      const crop = {
+        x: Math.max(0, Math.round((area.x - disp.bounds.x) * sx)),
+        y: Math.max(0, Math.round((area.y - disp.bounds.y) * sy)),
+        width: Math.max(8, Math.min(sz.width, Math.round(area.width * sx))),
+        height: Math.max(8, Math.min(sz.height, Math.round(area.height * sy)))
+      };
+      img = full.crop(crop);
+      fs.writeFileSync(file, img.toPNG());
+    } else {
+      return null;
+    }
   } finally { if (layer && !layer.isDestroyed()) layer.setContentProtection(false); }
-  let img = nativeImage.createFromPath(file);
+  if (!img || img.isEmpty()) return null;
   if (img.getSize().width > 1600) { img = img.resize({ width: 1600, quality: 'good' }); fs.writeFileSync(file, img.toPNG()); } // big windows: smaller for the AI
   const scale = img.getSize().width / area.width;
   const picture = img.resize({ width: 720, quality: 'good' }).toDataURL(); // shown in the card: "this is what I see"
@@ -322,8 +344,9 @@ async function askAI(prompt, instructions, images = []) {
 // CLAUDE.md and plugins, so Robo's own questions never show up as a Claude Code session in the island.
 // It may only read the photo, in its own folder.
 function claudeExe() {
-  const home = path.join(os.homedir(), '.local', 'bin', 'claude.exe');
-  return fs.existsSync(home) ? home : 'claude';
+  const bin = process.platform === 'win32' ? 'claude.exe' : 'claude';
+  const home = path.join(os.homedir(), '.local', 'bin', bin);
+  return fs.existsSync(home) ? home : bin;
 }
 // edit: { cwd } lets Claude change files, but only in that project folder (Read/Edit/Glob/Grep, no commands).
 function askClaude(prompt, instructions, images, edit = null) {

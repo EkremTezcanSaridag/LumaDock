@@ -354,7 +354,7 @@
             <h4>${esc(t('studio.crossAiSendTitle'))}</h4>
             <textarea id="st-relay-txt" placeholder="${esc(t('studio.relayPlaceholder'))}">${esc(relayText)}</textarea>
             <div class="st-row"><select id="st-relay-target" style="flex:1">${[
-              ['claudecode', 'Claude Code'], ['codex', 'Codex'], ['gemini', 'Gemini CLI'], ['cursor', 'Cursor'], ['claude', 'Claude'], ['chatgpt', 'ChatGPT'], ['copy', t('common.copy')]
+              ['claudecode', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity'], ['gemini', 'Gemini CLI'], ['cursor', 'Cursor'], ['claude', 'Claude'], ['chatgpt', 'ChatGPT'], ['copy', t('common.copy')]
             ].map(([id, nm]) => `<option value="${id}" ${relayTarget === id ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select>
             <button type="button" class="st-btn pri" data-act="relay-send">${esc(t('common.send'))}</button></div>
           </div>

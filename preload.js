@@ -202,6 +202,12 @@
     onClips: callback => subscribe('extras:clips', callback),
     noteGet: () => ipcRenderer.invoke('extras:note-get'),
     noteSet: text => ipcRenderer.invoke('extras:note-set', { text }),
+    stickyList: () => ipcRenderer.invoke('extras:sticky-list'),
+    stickyCreate: payload => ipcRenderer.invoke('extras:sticky-create', payload),
+    stickySave: payload => ipcRenderer.invoke('extras:sticky-save', payload),
+    stickyTogglePin: id => ipcRenderer.invoke('extras:sticky-toggle-pin', { id }),
+    stickyDelete: id => ipcRenderer.invoke('extras:sticky-delete', { id }),
+    onStickyNotes: callback => subscribe('extras:sticky-notes', callback),
     onShortcut: callback => subscribe('extras:shortcut', callback),
     onBluetooth: callback => subscribe('extras:bluetooth', callback),
     aiMonitorHooksAnswer:(sessionId, answers) => ipcRenderer.invoke('ai-monitor:hooks-answer', { sessionId, answers }),
@@ -217,8 +223,11 @@
     onAiMonitorState: callback => subscribe('ai-monitor:state', callback),
     onAiMonitorOpen: callback => subscribe('ai-monitor:open', callback),
 
+    platform: process.platform,
     setIslandInteractive: interactive =>
       ipcRenderer.send('island:set-interactive', interactive),
+    setIslandShape: rects =>
+      ipcRenderer.send('island:set-shape', rects),
     setIslandState: state =>
       ipcRenderer.send('island:set-state', state),
     setMode: mode =>

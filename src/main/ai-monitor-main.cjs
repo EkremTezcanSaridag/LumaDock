@@ -143,7 +143,7 @@ function setup(electron, options = {}) {
   const view = () => ({ ok: true, available: process.platform === 'win32' || Boolean(options.worker), chatSoon,
     providers: [...Object.keys(PROVIDERS).map(provider => (!chatSoon && sessions.get(provider)?.public()) ||
       { provider, name: PROVIDERS[provider].name, state: 'disconnected', connected: false, soon: chatSoon, detail: t(chatSoon ? 'monitor.soon' : 'monitor.connectChat'), question: '', elapsed: 0, canReply: false }),
-    ...(hub ? [hub.view('claude'), hub.view('codex'), hub.view('gemini'), hub.view('cursor')] : [])],
+    ...(hub ? [hub.view('claude'), hub.view('codex'), hub.view('gemini'), hub.view('cursor'), hub.view('antigravity')] : [])],
     // the last jobs across coding agents, so a quiet page still shows what they did for you
     history: (hub?.history?.() || []).slice(0, 12).map(h => ({ at: h.at, agent: h.agent, project: h.project, prompt: String(h.prompt || '').slice(0, 300), result: h.result, files: h.files, seconds: h.seconds, tokens: h.tokens, costUsd: h.costUsd })) });
   const emit = () => {
@@ -198,7 +198,7 @@ function setup(electron, options = {}) {
     const notification = new Notification({ title: titles[session.state], body: (session.project ? session.project + ': ' : '') + (session.question || session.detail).slice(0, 180), silent: false });
     liveNotifications.add(notification);
     notification.on('close', () => liveNotifications.delete(notification));
-    notification.on('click', () => { bring('claudecode'); liveNotifications.delete(notification); });
+    notification.on('click', () => { bring(session.agent === 'claude' ? 'claudecode' : (session.agent || 'claudecode')); liveNotifications.delete(notification); });
     notification.show();
   }
   async function poll() {
@@ -282,7 +282,8 @@ function setup(electron, options = {}) {
     claude: ['install', 'uninstall'],
     codex: ['installCodex', 'uninstallCodex'],
     gemini: ['installGemini', 'uninstallGemini'],
-    cursor: ['installCursor', 'uninstallCursor']
+    cursor: ['installCursor', 'uninstallCursor'],
+    antigravity: ['installAntigravity', 'uninstallAntigravity']
   };
   const handlers = {
     'ai-monitor:get': async () => view(),
@@ -470,7 +471,7 @@ function setup(electron, options = {}) {
     if (!chatSoon) { autoTimer = setInterval(autoTick, 8000); autoTimer.unref?.(); setTimeout(autoTick, 4000); }
     hub?.start();
     // Keep coding agent clocks ticking while active.
-    if (hub) { const tick = setInterval(() => { if (['claude', 'codex', 'gemini', 'cursor'].some(a => hub.view(a).state === 'running')) emit(); }, 1000); tick.unref?.(); }
+    if (hub) { const tick = setInterval(() => { if (['claude', 'codex', 'gemini', 'cursor', 'antigravity'].some(a => hub.view(a).state === 'running')) emit(); }, 1000); tick.unref?.(); }
   });
   app.on('before-quit', () => { closing = true; clearInterval(interval); if (autoTimer) clearInterval(autoTimer); worker.close(); hub?.stop(); liveNotifications.clear(); });
   // The LumaDock app (settings-app-main.cjs) reads the connections and the history from here.

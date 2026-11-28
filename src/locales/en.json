@@ -209,6 +209,7 @@
     "seeActivityTitle": "See right away what {name} is doing",
     "seeActivityClaude": "Working, a question, done or an error: LumaDock shows it, even when you run Claude Code from your phone.",
     "seeActivityCodex": "Working, a question, done or an error: LumaDock shows it while you do something else.",
+    "seeActivityAntigravity": "Follows Antigravity tool runs, active model, errors and completions live in the island.",
     "connectedWaiting": "Connected. Waiting for LumaDock to finish starting.",
     "connectInApp": "Connect in LumaDock",
     "connectOneSwitchHint": "One switch in LumaDock → Connections. LumaDock does the rest.",
@@ -628,7 +629,20 @@
     "vaultTab": "Vault",
     "vaultEmpty": "Vault is empty",
     "vaultEmptySub": "Star items in Recent clips to pin them permanently here.",
-    "noteTab": "Note",
+    "noteTab": "Scratchpad",
+    "stickyTab": "Sticky Notes",
+    "stickyNew": "+ Sticky Note",
+    "stickySearchPh": "Search notes...",
+    "stickyTitlePh": "Note title...",
+    "stickyBodyPh": "Write your sticky note...",
+    "stickyPinBtn": "Pin to Desktop",
+    "stickyPinnedBtn": "On Desktop",
+    "stickyUnpinBtn": "Close Window",
+    "stickyPinScratch": "Pin as Sticky Note",
+    "stickyUntitled": "Untitled note",
+    "stickyEmptyTitle": "No sticky notes yet",
+    "stickyEmptySub": "Create colored sticky notes and pin them anywhere on your screen.",
+    "stickyEmptyCta": "Create & Pin Sticky Note",
     "promptsTab": "Prompts",
     "todoPh": "Add a quick task…",
     "promptBodyPh": "Write reusable prompt template…",
@@ -1317,6 +1331,10 @@
       "codex": [
         "Codex",
         "Follows OpenAI Codex while it codes for you."
+      ],
+      "antigravity": [
+        "Antigravity",
+        "Follows Google Antigravity sessions, live tools and completions via hooks."
       ],
       "gemini": [
         "Gemini CLI",

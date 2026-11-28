@@ -11,6 +11,15 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { generateQrDataUrl } = require('../shared/qr.cjs');
+const {
+  readLinuxBrightness,
+  setLinuxBrightness,
+  readLinuxFileLocks,
+  readLinuxTopProcesses,
+  scanLinuxApps,
+  launchLinuxCommand,
+  launchLinuxSsh
+} = require('./linux-helpers.cjs');
 
 const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const HW_TOOLS_PS = path.join(__dirname, '..', 'native', 'hardware-tools.ps1');
@@ -28,6 +37,13 @@ const execFileAsync = (bin, args, timeout = 5000) => new Promise((resolve, rejec
 });
 
 async function execHwJson(action, target = '', value = '', timeout = 6500) {
+  if (process.platform === 'linux') {
+    if (action === 'brightness-list') return readLinuxBrightness();
+    if (action === 'brightness-set') return setLinuxBrightness(target, value);
+    if (action === 'file-locks') return readLinuxFileLocks(target);
+    if (action === 'top-procs') return readLinuxTopProcesses();
+    return { ok: false, unsupported: true };
+  }
   if (process.platform !== 'win32') return { ok: false, unsupported: true };
   const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', HW_TOOLS_PS, '-Action', action];
   if (target) args.push('-Target', String(target));
@@ -502,7 +518,7 @@ function setupPowerTools(electron, deps) {
   }
   function loadLauncherItems() {
     if (launcherCache && Date.now() - launcherAt < 60000) return launcherCache;
-    const apps = scanStartMenuApps();
+    const apps = process.platform === 'linux' ? scanLinuxApps() : scanStartMenuApps();
     let ssh = [];
     try {
       const cfgPath = path.join(os.homedir(), '.ssh', 'config');
@@ -540,19 +556,30 @@ function setupPowerTools(electron, deps) {
     const target = String(payload?.target || '').trim();
     if (!target) throw new Error('Empty target.');
     if (kind === 'app') {
-      await shell.openPath(target);
+      if (process.platform === 'linux') launchLinuxCommand(target);
+      else await shell.openPath(target);
       return { ok: true };
     }
     if (kind === 'project') {
-      execFile('code', [target], { windowsHide: true }, err => { if (err) shell.openPath(target).catch(() => {}); });
+      execFile('code', [target], { windowsHide: true }, err => {
+        if (err && process.platform === 'linux') {
+          execFile('antigravity', [target], err2 => { if (err2) shell.openPath(target).catch(() => {}); });
+        } else if (err) {
+          shell.openPath(target).catch(() => {});
+        }
+      });
       return { ok: true };
     }
     if (kind === 'ssh' && /^[a-zA-Z0-9._@-]+$/.test(target)) {
-      execFile('wt.exe', ['new-tab', 'ssh', target], { windowsHide: false }, err => {
-        if (err && process.platform === 'win32') {
-          require('node:child_process').spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'ssh', target], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
-        }
-      });
+      if (process.platform === 'linux') {
+        launchLinuxSsh(target);
+      } else {
+        execFile('wt.exe', ['new-tab', 'ssh', target], { windowsHide: false }, err => {
+          if (err && process.platform === 'win32') {
+            require('node:child_process').spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'ssh', target], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
+          }
+        });
+      }
       return { ok: true };
     }
     throw new Error('Invalid launcher target.');

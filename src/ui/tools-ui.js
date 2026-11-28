@@ -33,7 +33,27 @@
 #lumadock-tools .tl-tab{border:1px solid rgba(255,255,255,.1);border-radius:9px;background:#141814;color:#cbd4c6;padding:4px 10px;font:600 10.5px "Segoe UI",sans-serif;cursor:pointer}
 #lumadock-tools .tl-tab.on{background:#c6e994;color:#10180c;border-color:#c6e994}
 #lumadock-tools .tl-row{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:11px;background:#131613;border:1px solid rgba(255,255,255,.07);margin-bottom:6px}
-#lumadock-tools .tl-row input{flex:1;min-width:0;border:1px solid rgba(255,255,255,.12);border-radius:8px;background:#0c0f0c;color:#fff;padding:5px 8px;font-size:11.5px;outline:none;user-select:text}`;
+#lumadock-tools .tl-row input{flex:1;min-width:0;border:1px solid rgba(255,255,255,.12);border-radius:8px;background:#0c0f0c;color:#fff;padding:5px 8px;font-size:11.5px;outline:none;user-select:text}
+#lumadock-tools .st-grid{display:grid;grid-template-columns:215px 1fr;gap:10px;height:calc(100% - 68px);min-height:0}
+#lumadock-tools .st-side{display:flex;flex-direction:column;gap:6px;min-height:0}
+#lumadock-tools .st-cards{flex:1;overflow:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
+#lumadock-tools .st-cards::-webkit-scrollbar{width:5px}#lumadock-tools .st-cards::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:3px}
+#lumadock-tools .st-item{text-align:left;border:1px solid rgba(255,255,255,.08);border-left:3px solid var(--st-c,#ffd166);border-radius:10px;background:#121512;color:#e8ece6;padding:6px 9px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+#lumadock-tools .st-item:hover{background:#171c16;border-color:rgba(255,255,255,.18);border-left-color:var(--st-c,#ffd166)}
+#lumadock-tools .st-item.on{background:#1b2119;border-color:rgba(198,233,148,.45);border-left-color:var(--st-c,#ffd166)}
+#lumadock-tools .st-item-head{display:flex;align-items:center;justify-content:space-between;gap:5px}
+#lumadock-tools .st-item-head b{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lumadock-tools .st-badge{font:700 9px "Segoe UI",sans-serif;padding:1px 5px;border-radius:5px;background:rgba(198,233,148,.16);color:#c6e994;flex:none}
+#lumadock-tools .st-item small{font-size:10.5px;color:#8f998d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lumadock-tools .st-editor{display:flex;flex-direction:column;gap:7px;min-height:0;border:1px solid rgba(255,255,255,.09);border-top:2px solid var(--st-c,#ffd166);border-radius:13px;background:#101310;padding:8px 10px}
+#lumadock-tools .st-toolbar{display:flex;align-items:center;gap:6px;flex:none}
+#lumadock-tools .st-title-in{flex:1;min-width:0;border:0;background:transparent;color:#fff;font:700 12.5px "Segoe UI Variable Text","Segoe UI",sans-serif;outline:none;padding:2px 4px;border-radius:6px;user-select:text}
+#lumadock-tools .st-title-in:focus{background:rgba(255,255,255,.07)}
+#lumadock-tools .st-dots{display:flex;align-items:center;gap:4px}
+#lumadock-tools .st-dot{width:12px;height:12px;border-radius:50%;border:1.5px solid transparent;cursor:pointer;padding:0}
+#lumadock-tools .st-dot.on{border-color:#fff;transform:scale(1.12)}
+#lumadock-tools #tl-st-body{flex:1;height:auto;border:0;border-radius:8px;background:rgba(255,255,255,.025);padding:8px 10px;font-size:12.5px}
+#lumadock-tools .st-search{width:100%;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:#0d100d;color:#fff;padding:5px 8px;font-size:11px;outline:none;user-select:text}`;
   document.head.appendChild(style);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
   const t = (key, params) => (window.__lumadockT ? window.__lumadockT(key, params) : key);
@@ -61,11 +81,19 @@
     }
   }
 
+  const STICKY_PALETTE = {
+    amber: '#ffd166',
+    lime: '#c6e994',
+    sky: '#7ab8ff',
+    rose: '#ff8fa3',
+    lavender: '#c49eff'
+  };
   let clips = [], vault = { pinned: [], prompts: [], todos: [] };
-  let clipsTab = 'recent', noteTab = 'note', todoInput = '';
+  let clipsTab = 'recent', noteTab = 'sticky', todoInput = '';
   let prTag = '', prTitle = '', prBody = '';
   let qrInput = '', qrDataUrl = '', ocrResultText = '', ocrResultSource = '';
   let copied = -1, ocrBusy = -1, lastRender = '';
+  let stickies = [], selectedStickyId = '', stickySearch = '', stickySaveTimer = null;
 
   api.onOcrResult?.(res => {
     if (!res) return;
@@ -82,9 +110,23 @@
   });
 
   const loadVault = () => api.vaultGet?.().then(r => { if (r?.ok && r.vault) vault = r.vault; }).catch(() => { });
+  const loadStickies = () => api.stickyList?.().then(r => {
+    if (r?.ok && Array.isArray(r.notes)) {
+      stickies = r.notes;
+      if (!selectedStickyId || !stickies.some(n => n.id === selectedStickyId)) selectedStickyId = stickies[0]?.id || '';
+    }
+  }).catch(() => { });
   const loadClips = () => Promise.all([api.clipsGet().then(r => { if (r.ok) { clips = r.clips; scanQrOnClips(); } }), loadVault()]).then(() => render(true)).catch(() => { });
   api.onClips?.(r => { clips = r.clips || []; scanQrOnClips(); render(true); });
+  api.onStickyNotes?.(r => {
+    if (!Array.isArray(r?.notes)) return;
+    stickies = r.notes;
+    if (!selectedStickyId || !stickies.some(n => n.id === selectedStickyId)) selectedStickyId = stickies[0]?.id || '';
+    const typingSticky = ['tl-st-title', 'tl-st-body', 'tl-st-q'].includes(document.activeElement?.id);
+    if (currentView === 'note' && noteTab === 'sticky' && !typingSticky) render(true);
+  });
   loadVault();
+  loadStickies().then(() => { if (currentView === 'note') render(true); });
 
   let note = null, saveTimer = null;
   api.noteGet().then(r => { note = r.ok ? r.text : ''; render(true); }).catch(() => { note = ''; });
@@ -94,7 +136,8 @@
     const keepFocusId = document.activeElement?.id;
     const keepStart = document.activeElement?.selectionStart;
     const sig = clips.map(c => (c.hash || c.text) + ':' + (c.ocrText ? '1' : '0') + ':' + (c.qrText || '')).join('|');
-    const vsig = `${clipsTab}:${noteTab}:${(vault.pinned || []).length}:${(vault.todos || []).map(x => x.id + x.done).join(',')}:${(vault.prompts || []).map(p => p.id).join(',')}:${qrDataUrl.length}:${ocrResultText.length}`;
+    const stSig = stickies.map(n => `${n.id}:${n.color}:${n.pinned ? 1 : 0}:${n.updatedAt}`).join('|');
+    const vsig = `${clipsTab}:${noteTab}:${selectedStickyId}:${stickySearch}:${stSig}:${(vault.pinned || []).length}:${(vault.todos || []).map(x => x.id + x.done).join(',')}:${(vault.prompts || []).map(p => p.id).join(',')}:${qrDataUrl.length}:${ocrResultText.length}`;
     const key = `${view}:${sig}:${vsig}:${copied}:${ocrBusy}:${note === null}`;
     if (!force && key === lastRender) return; lastRender = key;
 
@@ -152,11 +195,50 @@
       root.innerHTML = `<div class="tc-page-head"><div><p class="tc-page-title">${esc(t('toolsPage.clipboardTitle'))}</p><p class="tc-page-sub">${esc(t('toolsPage.clipboardSub'))}</p></div>${headBtns}</div>${body}`;
     } else if (view === 'note') {
       const head = `<div class="tc-page-head"><div><p class="tc-page-title">${esc(t('toolsPage.noteTitle'))}</p><p class="tc-page-sub">${esc(t('toolsPage.noteSub'))}</p></div><div class="tl-tabs">
+        <button type="button" class="tl-tab ${noteTab === 'sticky' ? 'on' : ''}" data-ntab="sticky">${esc(t('toolsPage.stickyTab'))} (${stickies.length})</button>
         <button type="button" class="tl-tab ${noteTab === 'note' ? 'on' : ''}" data-ntab="note">${esc(t('toolsPage.noteTab'))}</button>
         <button type="button" class="tl-tab ${noteTab === 'todo' ? 'on' : ''}" data-ntab="todo">To-Do (${(vault.todos || []).filter(x => !x.done).length})</button>
         <button type="button" class="tl-tab ${noteTab === 'prompts' ? 'on' : ''}" data-ntab="prompts">${esc(t('toolsPage.promptsTab'))}</button>
       </div></div>`;
-      if (noteTab === 'note') {
+      if (noteTab === 'sticky') {
+        const q = stickySearch.trim().toLowerCase();
+        const filtered = stickies.filter(n => !q || (n.title + '\n' + n.body).toLowerCase().includes(q));
+        const active = stickies.find(n => n.id === selectedStickyId) || filtered[0] || null;
+        if (active && active.id !== selectedStickyId) selectedStickyId = active.id;
+        if (!stickies.length) {
+          root.innerHTML = `${head}<div class="tl-empty"><strong>${esc(t('toolsPage.stickyEmptyTitle'))}</strong><span>${esc(t('toolsPage.stickyEmptySub'))}</span><button type="button" class="tl-tab on" data-st-new-pin="1">${esc(t('toolsPage.stickyEmptyCta'))}</button></div>`;
+          return;
+        }
+        const activeColor = STICKY_PALETTE[active?.color] || STICKY_PALETTE.amber;
+        root.innerHTML = `${head}<div class="st-grid">
+          <div class="st-side">
+            <div style="display:flex;gap:5px">
+              <input class="st-search" id="tl-st-q" type="search" placeholder="${esc(t('toolsPage.stickySearchPh'))}" value="${esc(stickySearch)}">
+              <button type="button" class="tl-tab on" data-st-new="1" style="white-space:nowrap">${esc(t('toolsPage.stickyNew'))}</button>
+            </div>
+            <div class="st-cards">${filtered.map(n => {
+              const col = STICKY_PALETTE[n.color] || STICKY_PALETTE.amber;
+              const preview = String(n.body || '').replace(/\s+/g, ' ').trim() || '...';
+              return `<button type="button" class="st-item ${active?.id === n.id ? 'on' : ''}" data-st-pick="${esc(n.id)}" style="--st-c:${col}">
+                <div class="st-item-head"><b>${esc(n.title || t('toolsPage.stickyUntitled'))}</b>${n.pinned ? `<span class="st-badge">${esc(t('toolsPage.stickyPinnedBtn'))}</span>` : ''}</div>
+                <small>${esc(preview)}</small>
+              </button>`;
+            }).join('')}</div>
+          </div>
+          ${active ? `<div class="st-editor" style="--st-c:${activeColor}">
+            <div class="st-toolbar">
+              <input id="tl-st-title" class="st-title-in" type="text" maxlength="80" placeholder="${esc(t('toolsPage.stickyTitlePh'))}" value="${esc(active.title || '')}">
+              <div class="st-dots">${Object.entries(STICKY_PALETTE).map(([ck, cv]) =>
+                `<button type="button" class="st-dot ${active.color === ck ? 'on' : ''}" data-st-color="${ck}" style="background:${cv}" title="${ck}"></button>`
+              ).join('')}</div>
+              <button type="button" class="tl-pill ${active.pinned ? 'on' : ''}" data-st-pin="${esc(active.id)}">${esc(active.pinned ? t('toolsPage.stickyUnpinBtn') : t('toolsPage.stickyPinBtn'))}</button>
+              <button type="button" class="tl-pill" data-st-copy="${esc(active.id)}">${esc(t('common.copy'))}</button>
+              <button type="button" class="tl-pill" data-st-del="${esc(active.id)}">x</button>
+            </div>
+            <textarea id="tl-st-body" maxlength="20000" placeholder="${esc(t('toolsPage.stickyBodyPh'))}">${esc(active.body || '')}</textarea>
+          </div>` : ''}
+        </div>`;
+      } else if (noteTab === 'note') {
         const existing = root.querySelector('textarea#tl-note');
         if (existing) {
           const titleEl = root.querySelector('.tc-page-title');
@@ -166,7 +248,7 @@
           existing.placeholder = t('toolsPage.notePlaceholder');
           return;
         }
-        root.innerHTML = `${head}<textarea id="tl-note" placeholder="${esc(t('toolsPage.notePlaceholder'))}" maxlength="20000">${esc(note || '')}</textarea>`;
+        root.innerHTML = `${head}<div style="position:relative;height:calc(100% - 68px)"><textarea id="tl-note" style="height:100%" placeholder="${esc(t('toolsPage.notePlaceholder'))}" maxlength="20000">${esc(note || '')}</textarea><button type="button" class="tl-pill" data-st-from-scratch="1" style="position:absolute;right:10px;bottom:10px">${esc(t('toolsPage.stickyPinScratch'))}</button></div>`;
         const area = root.querySelector('textarea');
         area.addEventListener('focus', () => { projectInputFocused = true; sendInteractive(true); });
         area.addEventListener('blur', () => { projectInputFocused = false; });
@@ -207,6 +289,23 @@
     if (e.target.id === 'tl-pr-title') prTitle = e.target.value;
     if (e.target.id === 'tl-pr-body') prBody = e.target.value;
     if (e.target.id === 'tl-qr-in') qrInput = e.target.value;
+    if (e.target.id === 'tl-st-q') { stickySearch = e.target.value; render(true); }
+    if (e.target.id === 'tl-st-title' || e.target.id === 'tl-st-body') {
+      const active = stickies.find(n => n.id === selectedStickyId);
+      if (active) {
+        if (e.target.id === 'tl-st-title') {
+          active.title = e.target.value;
+          const cardTitle = root.querySelector(`[data-st-pick="${active.id}"] b`);
+          if (cardTitle) cardTitle.textContent = active.title || t('toolsPage.stickyUntitled');
+        } else {
+          active.body = e.target.value;
+          const cardPreview = root.querySelector(`[data-st-pick="${active.id}"] small`);
+          if (cardPreview) cardPreview.textContent = active.body.replace(/\s+/g, ' ').trim() || '...';
+        }
+        clearTimeout(stickySaveTimer);
+        stickySaveTimer = setTimeout(() => api.stickySave?.({ id: active.id, title: active.title, body: active.body }).catch(() => {}), 260);
+      }
+    }
   });
   root.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'tl-todo-in') { e.preventDefault(); root.querySelector('[data-todo-add]')?.click(); }
@@ -231,7 +330,51 @@
     }
     const copyStr = e.target.closest('[data-copy-str]');
     if (copyStr) { await api.copyText?.(copyStr.dataset.copyStr); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); return; }
-    const ntab = e.target.closest('[data-ntab]'); if (ntab) { noteTab = ntab.dataset.ntab; await loadVault(); render(true); return; }
+    const ntab = e.target.closest('[data-ntab]'); if (ntab) { noteTab = ntab.dataset.ntab; await (noteTab === 'sticky' ? loadStickies() : loadVault()); render(true); return; }
+    const stPick = e.target.closest('[data-st-pick]');
+    if (stPick) { selectedStickyId = stPick.dataset.stPick; render(true); return; }
+    if (e.target.closest('[data-st-new]') || e.target.closest('[data-st-new-pin]')) {
+      const pinNow = Boolean(e.target.closest('[data-st-new-pin]'));
+      const r = await api.stickyCreate?.({ title: '', body: '', open: pinNow, pinNow });
+      if (r?.ok) { stickies = r.notes || []; selectedStickyId = r.note?.id || stickies[0]?.id || ''; render(true); }
+      return;
+    }
+    if (e.target.closest('[data-st-from-scratch]')) {
+      const r = await api.stickyCreate?.({ title: '', body: note || '', open: true, pinNow: true });
+      if (r?.ok) { stickies = r.notes || []; selectedStickyId = r.note?.id || ''; noteTab = 'sticky'; render(true); }
+      return;
+    }
+    const stColor = e.target.closest('[data-st-color]');
+    if (stColor && selectedStickyId) {
+      const r = await api.stickySave?.({ id: selectedStickyId, color: stColor.dataset.stColor });
+      if (r?.notes) stickies = r.notes;
+      render(true);
+      return;
+    }
+    const stPin = e.target.closest('[data-st-pin]');
+    if (stPin) {
+      const r = await api.stickyTogglePin?.(stPin.dataset.stPin);
+      if (r?.notes) stickies = r.notes;
+      render(true);
+      return;
+    }
+    const stCopy = e.target.closest('[data-st-copy]');
+    if (stCopy) {
+      const item = stickies.find(n => n.id === stCopy.dataset.stCopy);
+      const txt = item ? [item.title?.trim(), item.body].filter(Boolean).join('\n') : '';
+      if (txt) { await api.copyText?.(txt); window.__lumadockFlash?.(t('common.copiedCheck'), 1200); }
+      return;
+    }
+    const stDel = e.target.closest('[data-st-del]');
+    if (stDel) {
+      const r = await api.stickyDelete?.(stDel.dataset.stDel);
+      if (r?.notes) {
+        stickies = r.notes;
+        selectedStickyId = stickies[0]?.id || '';
+      }
+      render(true);
+      return;
+    }
     const pinBtn = e.target.closest('[data-pin]');
     if (pinBtn) { e.stopPropagation(); const item = clips[Number(pinBtn.dataset.pin)]; if (item?.text) { const r = await api.vaultPin?.(item.text); if (r?.vault) vault = r.vault; render(true); } return; }
     const unpinBtn = e.target.closest('[data-vunpin]');
@@ -295,7 +438,7 @@
     const display = show ? 'block' : 'none'; if (root.style.display !== display) root.style.display = display;
     if (show) {
       window.__lumadockPage.place(root, contentRect());
-      if (shown !== view) { shown = view; lastRender = ''; root.innerHTML = ''; if (view === 'clips') loadClips(); render(true); }
+      if (shown !== view) { shown = view; lastRender = ''; root.innerHTML = ''; if (view === 'clips') loadClips(); if (view === 'note') loadStickies().then(() => render(true)); render(true); }
     } else shown = '';
     requestAnimationFrame(position);
   })();

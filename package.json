@@ -1,15 +1,16 @@
 {
   "name": "lumadock-assistant-electron",
   "version": "1.3.0-beta.1",
-  "description": "LumaDock: Dynamic Island for Windows and macOS with native AI monitoring.",
+  "description": "LumaDock: Dynamic Island for Windows, macOS, and Linux with native AI monitoring.",
   "main": "main.js",
   "scripts": {
-    "test": "node --test tests/monitor.test.cjs tests/windows-check.test.cjs tests/claude-code-hooks.test.cjs tests/extras.test.cjs tests/features.test.cjs",
+    "test": "node --test tests/monitor.test.cjs tests/windows-check.test.cjs tests/claude-code-hooks.test.cjs tests/extras.test.cjs tests/features.test.cjs tests/linux-helpers.test.cjs tests/antigravity-and-notes.test.cjs",
     "start": "electron .",
     "check:windows": "node src/main/check-windows.cjs",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win nsis portable zip",
-    "dist:mac": "electron-builder --mac dmg zip"
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:linux": "electron-builder --linux AppImage deb"
   },
   "build": {
     "appId": "com.lumadock.assistant",
@@ -31,7 +32,8 @@
     "asarUnpack": [
       "src/native/**/*",
       "src/main/lumadock-reply.cjs",
-      "src/main/lumadock-statusline.cjs"
+      "src/main/lumadock-statusline.cjs",
+      "src/main/lumadock-antigravity-hook.cjs"
     ],
     "win": {
       "icon": "assets/icon.ico",
@@ -76,12 +78,34 @@
     },
     "dmg": {
       "title": "LumaDock ${version}"
+    },
+    "linux": {
+      "icon": "assets/icon-512.png",
+      "category": "Utility",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "LumaDock-${version}-linux-${arch}.${ext}"
     }
   },
   "keywords": [
     "dynamic-island",
     "windows",
     "macos",
+    "linux",
     "ai-assistant",
     "chatgpt",
     "claude",

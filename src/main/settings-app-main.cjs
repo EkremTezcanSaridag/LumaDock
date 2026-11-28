@@ -33,8 +33,8 @@ function open(tab) {
   win = new BrowserWindow({
     width: 1120, height: 760, minWidth: 820, minHeight: 560, show: false, title: APP_NAME,
     backgroundColor: THEMES[theme].bg, icon: ICON,
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-    ...(process.platform !== 'darwin' ? { titleBarOverlay: { color: THEMES[theme].bg, symbolColor: THEMES[theme].symbol, height: 44 } } : {}),
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : process.platform === 'win32' ? 'hidden' : 'default',
+    ...(process.platform === 'win32' ? { titleBarOverlay: { color: THEMES[theme].bg, symbolColor: THEMES[theme].symbol, height: 44 } } : {}),
     webPreferences: { preload: path.join(ROOT, 'settings-app-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   win.setMenuBarVisibility(false);
@@ -110,7 +110,10 @@ onIpc('settings-app:dirty', (e, on) => { if (fromApp(e)) dirty = !!on; }); // th
 onIpc('settings-app:theme', (e, name) => {
   if (!fromApp(e) || !THEMES[name]) return;
   theme = name;
-  try { win.setTitleBarOverlay({ color: THEMES[name].bg, symbolColor: THEMES[name].symbol, height: 44 }); win.setBackgroundColor(THEMES[name].bg); } catch {}
+  try {
+    if (process.platform === 'win32') win.setTitleBarOverlay({ color: THEMES[name].bg, symbolColor: THEMES[name].symbol, height: 44 });
+    win.setBackgroundColor(THEMES[name].bg);
+  } catch {}
 });
 onIpc('settings-app:frame', (e, url) => { // the app's own Robo, drawn by the island from your draft (buddy-ui.js)
   if (fromIsland(e) && win && !win.isDestroyed() && typeof url === 'string' && url.startsWith('data:image/')) win.webContents.send('settings-app:face', url);
@@ -129,6 +132,7 @@ async function connections() {
   return { ok: true, webMonitor: !view.chatSoon, list: [
     item('claudecode', by('claudecode').hooksInstalled, fs.existsSync(path.join(os.homedir(), '.claude')), by('claudecode')),
     item('codex', by('codex').hooksInstalled, by('codex').available !== false, by('codex')),
+    item('antigravity', by('antigravity').hooksInstalled, by('antigravity').available !== false, by('antigravity')),
     item('gemini', by('gemini').hooksInstalled, by('gemini').available !== false, by('gemini')),
     item('cursor', by('cursor').hooksInstalled, by('cursor').available !== false, by('cursor')),
     item('claude', auto.claude, !view.chatSoon, by('claude')),
@@ -138,14 +142,14 @@ async function connections() {
 async function connect(id, on) {
   const h = app.lumadockMonitor?.handlers; if (!h) throw new Error(t('settings.wait'));
   if (id === 'webMonitor') await h['ai-monitor:set-chat-soon']({ enabled: !on });
-  else if (['claudecode', 'codex', 'gemini', 'cursor'].includes(id)) await h[on ? 'ai-monitor:hooks-install' : 'ai-monitor:hooks-uninstall']({ agent: id === 'claudecode' ? 'claude' : id });
+  else if (['claudecode', 'codex', 'antigravity', 'gemini', 'cursor'].includes(id)) await h[on ? 'ai-monitor:hooks-install' : 'ai-monitor:hooks-uninstall']({ agent: id === 'claudecode' ? 'claude' : id });
   else if (id === 'claude' || id === 'chatgpt') { const r = await h['ai-monitor:auto-set']({ provider: id, on }); if (on && !r.found) return { ...(await connections()), waiting: id }; }
   return connections();
 }
 handleIpc('settings-app:home', e => fromApp(e) ? { ok: true, user: userName(), history: app.lumadockMonitor?.history() || [] } : null);
 handleIpc('settings-app:connections', e => fromApp(e) ? connections() : null);
 handleIpc('settings-app:connect', async (e, req) => {
-  if (!fromApp(e) || !['claudecode', 'codex', 'gemini', 'cursor', 'claude', 'chatgpt', 'webMonitor'].includes(req?.id)) return null;
+  if (!fromApp(e) || !['claudecode', 'codex', 'antigravity', 'gemini', 'cursor', 'claude', 'chatgpt', 'webMonitor'].includes(req?.id)) return null;
   try { return await connect(req.id, req.on === true); } catch (error) { const msg = error instanceof Error ? error.message : String(error); return { ok: false, error: msg }; }
 });
 
@@ -330,6 +334,12 @@ async function checkAndApplyUpdate(silent = false) {
         return assets.find(a => /setup.*\.exe$/i.test(a.name))
           || assets.find(a => /\.exe$/i.test(a.name));
       }
+      if (process.platform === 'linux') {
+        const archTag = process.arch === 'arm64' ? 'arm64' : '(?:x64|x86_64|amd64)';
+        return assets.find(a => new RegExp(`${archTag}.*\\.AppImage$`, 'i').test(a.name))
+          || assets.find(a => /\.AppImage$/i.test(a.name))
+          || assets.find(a => /\.deb$/i.test(a.name));
+      }
       return null;
     };
     const installerAsset = pickAsset();
@@ -339,7 +349,7 @@ async function checkAndApplyUpdate(silent = false) {
     }
 
     updateState = { status: 'downloading', tag: latestTag, hash: remoteHash, progress: 10, error: '' };
-    const ext = path.extname(installerAsset.name) || (process.platform === 'darwin' ? '.dmg' : '.exe');
+    const ext = path.extname(installerAsset.name) || (process.platform === 'darwin' ? '.dmg' : process.platform === 'linux' ? '.AppImage' : '.exe');
     const targetFile = path.join(os.tmpdir(), `LumaDock-Setup-${latestTag.replace(/[^\w.-]/g, '_')}${ext}`);
     const resp = await net.fetch(installerAsset.url, { headers: { 'User-Agent': 'LumaDock' } });
     if (!resp.ok) throw new Error(t('settings.downloadFailed', { status: resp.status }));
@@ -371,7 +381,7 @@ async function checkAndApplyUpdate(silent = false) {
     fs.writeFileSync(targetFile, buf);
     updateState = { status: 'ready', tag: latestTag, hash: remoteHash, progress: 100, targetFile };
     if (!silent) {
-      if (process.platform === 'darwin') {
+      if (process.platform === 'darwin' || process.platform === 'linux') {
         await shell.openPath(targetFile);
       } else {
         const { spawn } = require('node:child_process');

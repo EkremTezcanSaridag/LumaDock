@@ -2,9 +2,9 @@
 (function monitorIsland() {
   const api = window.lumadock;
   if (!api?.aiMonitorGet) return;
-  const names = { chatgpt: 'ChatGPT', claude: 'Claude', claudecode: 'Claude Code', codex: 'Codex' };
-  // The four AIs LumaDock can follow: the coding agents (hooks) and the chat apps (their window).
-  const PICKS = [['claudecode', 'Claude Code'], ['codex', 'Codex'], ['claude', 'Claude'], ['chatgpt', 'ChatGPT']];
+  const names = { chatgpt: 'ChatGPT', claude: 'Claude', claudecode: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini CLI', cursor: 'Cursor Agent' };
+  // Coding agents (hooks) and chat apps tracked by LumaDock.
+  const PICKS = [['claudecode', 'Claude Code'], ['codex', 'Codex'], ['antigravity', 'Antigravity'], ['claude', 'Claude'], ['chatgpt', 'ChatGPT']];
   const t = (key, params) => (window.__lumadockT ? window.__lumadockT(key, params) : key);
   const tn = (keyBase, count, params) => (window.__lumadockTn ? window.__lumadockTn(keyBase, count, params) : keyBase);
   const loc = () => (window.__lumadockLocale ? window.__lumadockLocale() : 'en-US');
@@ -259,7 +259,7 @@
 #lumadock-ai-monitor .ch-model-menu button i{position:absolute;right:11px;top:50%;transform:translateY(-50%);font-style:normal;color:#c6e994;font-weight:700}
 #lumadock-ai-monitor .ch-model-menu p{margin:4px 8px 2px;font-size:10px;color:#7f8a7a}
 #lumadock-ai-monitor .ch-model-menu code{font:10px Consolas,monospace;color:#ffd7ab}
-#lumadock-ai-monitor .am-picks{display:flex;gap:4px;padding:3px;margin:0 0 8px;border-radius:12px;background:#111411;border:1px solid rgba(255,255,255,.07);width:max-content}
+#lumadock-ai-monitor .am-picks{display:flex;flex-wrap:wrap;gap:4px;padding:3px;margin:0 0 8px;border-radius:12px;background:#111411;border:1px solid rgba(255,255,255,.07);width:max-content;max-width:100%}
 #lumadock-ai-monitor .am-pick{display:flex;align-items:center;gap:6px;border:0;background:transparent;color:#9aa596;padding:5px 11px;border-radius:9px;font:600 11px "Segoe UI",sans-serif;cursor:pointer}
 #lumadock-ai-monitor .am-pick:hover{color:#fff}
 #lumadock-ai-monitor .am-pick.on{background:#262d24;color:#fff}
@@ -327,6 +327,10 @@
 #lumadock-ai-monitor.cc-codex .ch-bubble.ask{background:rgba(59,130,246,.14);border-color:rgba(127,182,255,.4)}
 #lumadock-ai-monitor.cc-codex .ch-compose:focus-within{box-shadow:inset 0 0 0 1px rgba(127,182,255,.55)}
 #lumadock-ai-monitor.cc-codex .ch-bubble.md code{color:#dbeaff}
+#lumadock-ai-monitor.cc-antigravity .ch-typing i,#lumadock-ai-monitor.cc-antigravity .am-primary{background:#56d4ff;border-color:#56d4ff;color:#05202b}
+#lumadock-ai-monitor.cc-antigravity .ch-bubble.ask{background:rgba(56,189,248,.14);border-color:rgba(86,212,255,.42)}
+#lumadock-ai-monitor.cc-antigravity .ch-compose:focus-within{box-shadow:inset 0 0 0 1px rgba(86,212,255,.55)}
+#lumadock-ai-monitor.cc-antigravity .ch-bubble.md code{color:#d8f5ff}
 #lumadock-ai-monitor .ch-hist-title{font:700 10.5px "Segoe UI",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,236,226,.5);margin:2px 2px 0}
 #lumadock-ai-monitor .ch-hist{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.05);min-width:0}
 #lumadock-ai-monitor .ch-hist:hover{background:rgba(255,255,255,.09)}
@@ -369,7 +373,7 @@
   const lamp = p => `<span class="am-dot ${busy(p) ? 'am-blink' : ''}" style="--lamp:${colourOf(p.state)}"></span>`;
   // After you have looked at Claude Code, green/red/question go quiet again (eyes back to normal).
   function markSeen() {
-    if (currentView === 'monitor' && ['claudecode', 'codex'].includes(selected) && api.aiMonitorHooksSeen) api.aiMonitorHooksSeen().then(update).catch(() => {});
+    if (currentView === 'monitor' && ['claudecode', 'codex', 'antigravity', 'gemini', 'cursor'].includes(selected) && api.aiMonitorHooksSeen) api.aiMonitorHooksSeen().then(update).catch(() => {});
   }
   function open(provider, exact) {
     // Claude Code, Codex, Claude or ChatGPT (the switch at the top of the page).
@@ -491,16 +495,21 @@
     const statusText = stateLabel(st);
     // Only while Claude works: a live timer. When he's done the time doesn't matter anymore.
     const timer = busy(p) ? ` · <b class="cx-timer" data-live="1" data-base="${p.elapsed || 0}" data-at="${Date.now()}">${clock(p.elapsed || 0)}</b>` : '';
-    const calm = p.agent === 'codex' ? '#5b9bff' : '#e8865a', lampOf = x => ['ready', 'disconnected', 'connecting'].includes(x) ? calm : colourOf(x); // quiet = the AI's own colour, not grey
+    const calm = p.agent === 'antigravity' ? '#38bdf8' : p.agent === 'codex' ? '#5b9bff' : '#e8865a', lampOf = x => ['ready', 'disconnected', 'connecting'].includes(x) ? calm : colourOf(x); // quiet = the AI's own colour, not grey
     const pill = p.connected ? `<span class="ch-status" style="--lamp:${lampOf(st)}"><i class="${busy(p) ? 'am-blink' : ''}"></i>${statusText}${timer}</span>` : '';
     const jump = p.canJump ? `<button type="button" class="cx-jump" id="am-jump" title="${escape(t('monitor.bringWindowFront', { name: p.name }))}">${escape(t('monitor.toTerminal'))} <span>↗</span></button>` : '';
-    const picker = p.connected && p.agent !== 'codex' ? modelPicker(p) : { button: '', menu: '' }; // the Claude model choice is for Claude Code only
+    const pickerUi = p.connected && p.agent === 'claude' ? modelPicker(p) : { button: '', menu: '' }; // the Claude model choice is for Claude Code only
     const head = p.connected
-      ? `<div class="tc-page-head"><div class="cc-pill"><i style="--lamp:${lampOf(st)}" class="${busy(p) ? 'am-blink' : ''}"></i>${escape(project || p.name)}${project ? `<span>· ${escape(p.name)}</span>` : ''}</div><div class="ch-head-right">${picker.button}${pill}${jump}</div></div>${picker.menu}`
-      : `<div class="tc-page-head"><div><p class="cc-kicker">${escape(p.name)}</p><p class="tc-page-title">${escape(project || p.name)}</p></div><div class="ch-head-right">${picker.button}${pill}${jump}</div></div>${picker.menu}`;
+      ? `<div class="tc-page-head"><div class="cc-pill"><i style="--lamp:${lampOf(st)}" class="${busy(p) ? 'am-blink' : ''}"></i>${escape(project || p.name)}${project ? `<span>· ${escape(p.name)}</span>` : ''}</div><div class="ch-head-right">${pickerUi.button}${pill}${jump}</div></div>${pickerUi.menu}`
+      : `<div class="tc-page-head"><div><p class="cc-kicker">${escape(p.name)}</p><p class="tc-page-title">${escape(project || p.name)}</p></div><div class="ch-head-right">${pickerUi.button}${pill}${jump}</div></div>${pickerUi.menu}${picker()}`;
     if (!p.connected) {
       if (p.agent === 'codex' && p.available === false) return head + `<div class="cc-card cc-wide"><p class="cc-big">${escape(t('monitor.codexMissingTitle'))}</p><p class="am-hint">${escape(t('monitor.codexMissingBody'))}</p></div>`;
-      return head + `<div class="cc-card cc-wide"><p class="cc-big">${escape(t('monitor.seeActivityTitle', { name: p.name }))}</p><p class="am-hint">${escape(p.agent === 'codex' ? t('monitor.seeActivityCodex') : t('monitor.seeActivityClaude'))}</p>${
+      const desc = p.agent === 'antigravity'
+        ? t('monitor.seeActivityAntigravity')
+        : p.agent === 'codex'
+          ? t('monitor.seeActivityCodex')
+          : t('monitor.seeActivityClaude');
+      return head + `<div class="cc-card cc-wide"><p class="cc-big">${escape(t('monitor.seeActivityTitle', { name: p.name }))}</p><p class="am-hint">${escape(desc)}</p>${
         p.error ? `<p class="am-error">${escape(p.error)}</p>` : p.hooksInstalled ? `<p class="am-hint">${escape(t('monitor.connectedWaiting'))}</p>`
           : `<button type="button" class="am-primary" id="am-open-connect">${escape(t('monitor.connectInApp'))}</button><p class="am-hint">${escape(t('monitor.connectOneSwitchHint'))}</p>`}</div>`;
     }
@@ -741,7 +750,7 @@
     // Claude Code / Codex: Robo's stage, warm orange for Claude, violet for Codex (like the chat, chat-ui.js)
     // ...and it glows in your traffic-light colour of the moment: busy, a question, done or an error
     const p = current(), st = p?.permission ? 'question' : p?.state;
-    if (p?.kind === 'hooks' && p.connected) window.__lumadockRoboStage?.(contentRect(), p.agent === 'codex' ? 'codex' : 'claude', busy(p), ['running', 'sending', 'question', 'done', 'error', 'stopped'].includes(st) ? window.__lumadockStateColour?.(st) : null);
+    if (p?.kind === 'hooks' && p.connected) window.__lumadockRoboStage?.(contentRect(), p.agent === 'antigravity' ? 'codex' : p.agent === 'codex' ? 'codex' : 'claude', busy(p), ['running', 'sending', 'question', 'done', 'error', 'stopped'].includes(st) ? window.__lumadockStateColour?.(st) : null);
   };
   function drawLamp(p, x, y) {
     const colour = colourOf(p.state);
@@ -2075,7 +2084,7 @@
     const gh = window.__lumadockGitHubData?.();
     const tiles = [
       ['music', 'Spotify / Medya', spotifyState.track ? short(spotifyState.track.name, 22) : (spotifyConnected ? t('home.noMusic') : t('status.notConnected')), 'spotifyApp', window.__lumadockAlbumColour || TILE_TINT.music],
-      ['terminal', t('appsDir.aiName'), p ? p.name + ' · ' + (p.detail || stateLabel(p.state)) : 'Claude, Codex, Gemini', 'monitor_claudecode', p ? colourOf(p.state) : TILE_TINT.terminal],
+      ['terminal', t('appsDir.aiName'), p ? p.name + ' · ' + (p.detail || stateLabel(p.state)) : 'Claude, Codex, Antigravity', 'monitor_claudecode', p ? colourOf(p.state) : TILE_TINT.terminal],
       ['timer', t('appsDir.focusName'), focus?.active() ? `${focus.label()}` : t('appsDir.focusShort'), 'focusApp', TILE_TINT.timer],
       ['tray', t('appsDir.trayName'), tray ? tn('monitor.files', tray) : t('appsDir.trayShort'), 'trayApp', TILE_TINT.tray],
       ['copy', t('appsDir.clipsName'), t('appsDir.clipsShort'), 'clipsApp', '#5ad1c4'],
@@ -2348,7 +2357,9 @@
     const display = show ? 'block' : 'none'; if (root.style.display !== display) root.style.display = display;
     if (show) {
       const p = current(), stage = Boolean(p?.kind === 'hooks' && p.connected && window.__lumadockPlaceOnStage);
-      root.classList.toggle('cc-stage', stage); root.classList.toggle('cc-codex', stage && p.agent === 'codex'); // Codex: blue
+      root.classList.toggle('cc-stage', stage);
+      root.classList.toggle('cc-codex', stage && p.agent === 'codex'); // Codex: blue
+      root.classList.toggle('cc-antigravity', stage && p.agent === 'antigravity'); // Antigravity: cyan
       if (stage) window.__lumadockPlaceOnStage(root, contentRect()); else window.__lumadockPage.place(root, contentRect());
     }
     requestAnimationFrame(position);

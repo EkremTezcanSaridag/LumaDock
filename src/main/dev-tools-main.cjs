@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { generateQrDataUrl } = require('../shared/qr.cjs');
 const { evaluateMath, evaluateConversion } = require('../shared/command-eval.cjs');
+const { parseProcNetDev, parseSsPorts } = require('./linux-helpers.cjs');
 
 const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const DEV_COMMON_PORTS = new Set([80, 443, 3000, 3001, 3333, 4000, 4200, 4321, 5000, 5001, 5173, 5174, 5432, 5500, 6006, 6379, 8000, 8080, 8081, 8443, 8888, 9000, 27017]);
@@ -152,6 +153,18 @@ async function runOcrFromFile(filePath, lang = '') {
       };
     } catch (err) {
       return { ok: false, error: err?.message || 'Windows OCR failed.' };
+    }
+  }
+  if (process.platform === 'linux') {
+    try {
+      const tLang = lang === 'tr' ? 'tur' : 'eng';
+      const out = await execFileAsync('tesseract', [filePath, 'stdout', '-l', tLang], { timeout: 10000 })
+        .catch(() => execFileAsync('tesseract', [filePath, 'stdout'], { timeout: 10000 }));
+      const text = String(out || '').trim();
+      return { ok: true, text, lines: text ? text.split(/\r?\n/) : [], lang: tLang, error: '' };
+    } catch (err) {
+      if (err?.code === 'ENOENT') return { ok: false, error: 'Offline OCR on Linux requires tesseract.' };
+      return { ok: false, error: err?.message || 'Linux OCR failed.' };
     }
   }
   return { ok: false, error: 'Offline OCR is available on Windows 10/11 or via Robo AI on macOS.' };
@@ -366,6 +379,17 @@ function setupDevTools(electron, deps) {
             }
             lastNetSample = { rx, tx, at: now };
           } catch {}
+        } else if (process.platform === 'linux') {
+          try {
+            const { rx, tx } = parseProcNetDev(fs.readFileSync('/proc/net/dev', 'utf8'));
+            const now = Date.now();
+            if (lastNetSample && rx >= lastNetSample.rx && tx >= lastNetSample.tx) {
+              const dt = Math.max(0.5, (now - lastNetSample.at) / 1000);
+              rxBps = Math.round((rx - lastNetSample.rx) / dt);
+              txBps = Math.round((tx - lastNetSample.tx) / dt);
+            }
+            lastNetSample = { rx, tx, at: now };
+          } catch {}
         }
 
         const prevRxHist = cachedTelemetry?.rxHistory || [];
@@ -404,6 +428,10 @@ function setupDevTools(electron, deps) {
     } else {
       const out = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-P', '-n'], { timeout: 3500 }).catch(() => '');
       lastScannedPorts = parseLsofPorts(out, process.pid);
+      if (!lastScannedPorts.length && process.platform === 'linux') {
+        const ssOut = await execFileAsync('ss', ['-H', '-tlnp'], { timeout: 3000 }).catch(() => '');
+        lastScannedPorts = parseSsPorts(ssOut, process.pid);
+      }
     }
     return { ports: lastScannedPorts };
   }

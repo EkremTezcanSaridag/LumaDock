@@ -11,6 +11,8 @@ const { setupDevTools } = require('./dev-tools-main.cjs');
 const { setupStudio } = require('./studio-main.cjs');
 const { setupGitHub } = require('./github-main.cjs');
 const { setupPowerTools } = require('./power-tools-main.cjs');
+const { setupStickyNotes } = require('./sticky-notes-main.cjs');
+const { getSystemVolume, applyVolumeCommand } = require('./linux-helpers.cjs');
 
 const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -149,9 +151,15 @@ function setup(electron) {
   });
 
   // ---------- volume + privacy (mic/cam) + fullscreen watcher ----------
-  let volumeChild = null, stopping = false, hasClipSeqWatcher = false, lastClipSeq = '', clipReadTimer = null;
+  let volumeChild = null, stopping = false, hasClipSeqWatcher = false, lastClipSeq = '', clipReadTimer = null, linuxVolTimer = null;
   const volCmdFile = path.join(os.tmpdir(), 'lumadock-vol-cmd.txt');
   function writeVolCmd(cmd) {
+    if (process.platform === 'linux') {
+      applyVolumeCommand(cmd).then(v => {
+        if (v && v.level !== null) send('extras:volume', v);
+      }).catch(() => {});
+      return;
+    }
     try { fs.appendFileSync(volCmdFile, cmd + '\n', 'utf8'); } catch {}
   }
   handle('extras:volume-set', async payload => {
@@ -174,6 +182,22 @@ function setup(electron) {
   }
 
   function startVolume() {
+    if (process.platform === 'linux') {
+      if (volumeChild || stopping) return;
+      const syncVol = () => getSystemVolume().then(v => { if (v && v.level !== null) send('extras:volume', v); }).catch(() => {});
+      syncVol();
+      try {
+        volumeChild = spawn('pactl', ['subscribe'], { shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
+        volumeChild.stdout.on('data', chunk => {
+          if (!/sink/i.test(chunk.toString())) return;
+          clearTimeout(linuxVolTimer);
+          linuxVolTimer = setTimeout(syncVol, 80);
+        });
+        volumeChild.on('error', () => { volumeChild = null; });
+        volumeChild.on('exit', () => { volumeChild = null; });
+      } catch { volumeChild = null; }
+      return;
+    }
     if (process.platform !== 'win32' || volumeChild || stopping) return;
     volumeChild = spawn(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, '..', 'native', 'volume-watch.ps1'), '-Parent', String(process.pid)],
       { windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -445,6 +469,12 @@ Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | ForEac
     suppressClipHistory: (ms = 2500) => { suppressClipHistoryUntil = Date.now() + ms; },
     onAppQuit: fn => app.on('before-quit', fn)
   });
+  setupStickyNotes(electron, {
+    handle,
+    send,
+    readJson,
+    writeJson
+  });
 
   handle('extras:clip-ocr', async payload => {
     const idx = Number(payload?.index);
@@ -526,6 +556,7 @@ Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | ForEac
   });
   app.on('before-quit', () => {
     stopping = true;
+    clearTimeout(linuxVolTimer);
     try { studio?.closeAll?.(); } catch {}
     try { volumeChild?.kill(); } catch {}
     try { dlWatcher?.close(); } catch {}

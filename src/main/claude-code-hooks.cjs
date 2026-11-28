@@ -16,6 +16,7 @@ const STATUS_ROUTE = '/lumadock-status';
 const STATUS_SCRIPT = path.join(__dirname, 'lumadock-statusline.cjs');
 const WAIT_ROUTE = '/lumadock-wait';
 const REPLY_SCRIPT = path.join(__dirname, 'lumadock-reply.cjs');
+const ANTIGRAVITY_SCRIPT = path.join(__dirname, 'lumadock-antigravity-hook.cjs');
 const REPLY_WAIT_S = 1800; // how long an island answer can still wake Claude after it stopped
 const VERSION = 4; // Bump when the installed hook config changes; older installs are upgraded on start.
 const HOOK_URL = 'http://127.0.0.1:' + PORT + ROUTE + '?v=' + VERSION;
@@ -25,16 +26,19 @@ const EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFai
 const PERMISSION_WAIT_S = 300;
 const QUESTION_NOTIFICATIONS = new Set(['elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
 const RANK = { question: 4, error: 3, running: 2, done: 1, ready: 0 };
-// The two coding agents LumaDock follows. Codex reads its hooks from ~/.codex/hooks.json (the same shape as Claude Code).
+// Coding agents LumaDock follows via local hooks.
 const AGENTS = {
   claude: { id: 'claudecode', name: 'Claude Code', short: 'Claude' },
   codex: { id: 'codex', name: 'Codex', short: 'Codex' },
   gemini: { id: 'gemini', name: 'Gemini CLI', short: 'Gemini' },
-  cursor: { id: 'cursor', name: 'Cursor Agent', short: 'Cursor' }
+  cursor: { id: 'cursor', name: 'Cursor Agent', short: 'Cursor' },
+  antigravity: { id: 'antigravity', name: 'Antigravity', short: 'Antigravity' }
 };
 const CODEX_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop', 'SessionEnd'];
 const GEMINI_EVENTS = ['SessionStart', 'UserPromptSubmit', 'BeforeTool', 'AfterTool', 'Stop', 'SessionEnd'];
 const CURSOR_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SessionEnd'];
+const ANTIGRAVITY_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop'];
+const ANTIGRAVITY_ALLOWED = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PostInvocation', 'Stop', 'StopFailure', 'SessionEnd'];
 const EVENT_ALIASES = {
   BeforeAgent: 'UserPromptSubmit',
   BeforeTool: 'PreToolUse',
@@ -54,6 +58,9 @@ function createHub(options = {}) {
   const geminiFile = path.join(geminiHome, 'settings.json');
   const cursorHome = options.cursorHome || path.join(os.homedir(), '.cursor');
   const cursorFile = path.join(cursorHome, 'hooks.json');
+  const antigravityHome = options.antigravityHome || path.join(os.homedir(), '.gemini');
+  const antigravityConfigDir = options.antigravityConfigDir || path.join(antigravityHome, 'config');
+  const antigravityFile = options.antigravityFile || path.join(antigravityConfigDir, 'hooks.json');
   const onChange = options.onChange || (() => {});
   const onFinish = options.onFinish || (() => {});
   // The pid a hook sends is a short-lived helper shell. Right away (while it still exists) we look up the
@@ -186,7 +193,8 @@ function createHub(options = {}) {
   // ---- Shared CLI hook manager (Codex / Gemini CLI / Cursor) ----
   const isAgentHook = (agent, hook) => hook?.type === 'command' && typeof hook.command === 'string' && hook.command.includes('127.0.0.1:' + PORT + ROUTE) && (agent === 'codex' ? !hook.command.includes('&agent=gemini') && !hook.command.includes('&agent=cursor') : hook.command.includes('&agent=' + agent));
   function createCliHookAdapter(agent, homeDir, filePath, events) {
-    const cmd = () => `curl.exe -s -m 3 -H "X-LumaDock-Token: ${token()}" -H "Content-Type: application/json" --data-binary @- "${HOOK_URL}&agent=${agent}"`;
+    const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+    const cmd = () => `${curlBin} -s -m 3 -H "X-LumaDock-Token: ${token()}" -H "Content-Type: application/json" --data-binary @- "${HOOK_URL}&agent=${agent}"`;
     const available = () => fs.existsSync(homeDir);
     function readCfg() {
       try { return JSON.parse(fs.readFileSync(filePath, 'utf8')); }
@@ -229,6 +237,74 @@ function createHub(options = {}) {
   const codexAvailable = codexAdapter.available, codexInstalled = codexAdapter.installed, installCodex = codexAdapter.install, uninstallCodex = codexAdapter.uninstall;
   const geminiAvailable = geminiAdapter.available, geminiInstalled = geminiAdapter.installed, installGemini = geminiAdapter.install, uninstallGemini = geminiAdapter.uninstall;
   const cursorAvailable = cursorAdapter.available, cursorInstalled = cursorAdapter.installed, installCursor = cursorAdapter.install, uninstallCursor = cursorAdapter.uninstall;
+
+  // ---- Antigravity hook manager (~/.gemini/config/hooks.json) ----
+  function resolveNodeBin() {
+    if (process.platform === 'win32') return 'node';
+    for (const dir of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+      const candidate = path.join(dir, 'node');
+      try { if (fs.existsSync(candidate)) return candidate; } catch {}
+    }
+    return fs.existsSync('/usr/bin/node') ? '/usr/bin/node' : 'node';
+  }
+  const unpackedAgScript = ANTIGRAVITY_SCRIPT.includes('app.asar' + path.sep)
+    ? ANTIGRAVITY_SCRIPT.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep)
+    : ANTIGRAVITY_SCRIPT;
+  const antigravityCmd = () => (process.platform === 'win32'
+    ? `node "${unpackedAgScript}" ${token()}`
+    : `"${resolveNodeBin()}" "${unpackedAgScript}" ${token()}`);
+  const antigravityAvailable = () => fs.existsSync(path.join(antigravityHome, 'antigravity'))
+    || fs.existsSync(antigravityConfigDir)
+    || fs.existsSync(antigravityHome);
+  function readAgCfg() {
+    try { return JSON.parse(fs.readFileSync(antigravityFile, 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return {}; throw new Error(t('monitor.errors.cliInvalidJson', { file: 'config/hooks.json' })); }
+  }
+  function writeAgCfg(cfg) {
+    fs.mkdirSync(path.dirname(antigravityFile), { recursive: true });
+    if (fs.existsSync(antigravityFile)) fs.copyFileSync(antigravityFile, antigravityFile + '.lumadock-backup');
+    fs.writeFileSync(antigravityFile + '.tmp', JSON.stringify(cfg, null, 2) + '\n');
+    fs.renameSync(antigravityFile + '.tmp', antigravityFile);
+  }
+  function antigravityInstalled() {
+    try {
+      const hook = readAgCfg().lumadock;
+      if (!hook || hook.enabled === false) return false;
+      const want = antigravityCmd();
+      return ['SessionStart', 'PreInvocation', 'PostInvocation', 'Stop'].every(ev =>
+        Array.isArray(hook[ev]) && hook[ev].some(h => h?.command === want)
+      ) && Array.isArray(hook.PostToolUse) && hook.PostToolUse.some(g =>
+        Array.isArray(g?.hooks) && g.hooks.some(h => h?.command === want)
+      );
+    } catch { return false; }
+  }
+  function installAntigravity() {
+    const cfg = readAgCfg();
+    const handler = { type: 'command', command: antigravityCmd(), timeout: 5 };
+    cfg.lumadock = {
+      enabled: true,
+      SessionStart: [handler],
+      PreInvocation: [handler],
+      PostToolUse: [{ matcher: '*', hooks: [handler] }],
+      PostInvocation: [handler],
+      Stop: [handler]
+    };
+    writeAgCfg(cfg);
+    changed();
+    return { ok: true };
+  }
+  function uninstallAntigravity() {
+    if (fs.existsSync(antigravityFile)) {
+      const cfg = readAgCfg();
+      if (Object.hasOwn(cfg, 'lumadock')) {
+        delete cfg.lumadock;
+        writeAgCfg(cfg);
+      }
+    }
+    for (const [id, s] of sessions) if (s.agent === 'antigravity') sessions.delete(id);
+    changed();
+    return { ok: true };
+  }
 
   // ---- answers typed in the island (lumadock-reply.cjs waits on WAIT_ROUTE) ----
   const replies = new Map(); // session id → { res, timer }
@@ -333,7 +409,13 @@ function createHub(options = {}) {
   function apply(event, res, agent = 'claude') {
     const id = typeof event.session_id === 'string' ? event.session_id : '';
     const name = EVENT_ALIASES[event.hook_event_name] || event.hook_event_name;
-    const allowed = agent === 'codex' ? CODEX_EVENTS : agent === 'cursor' ? CURSOR_EVENTS : EVENTS;
+    const allowed = agent === 'codex'
+      ? CODEX_EVENTS
+      : agent === 'cursor'
+        ? CURSOR_EVENTS
+        : agent === 'antigravity'
+          ? ANTIGRAVITY_ALLOWED
+          : EVENTS;
     if (!id || !allowed.includes(name)) return false;
     const who = AGENTS[agent] || AGENTS.claude;
     if (agent !== 'claude') res = null; // only Claude Code blocks HTTP waiting for island decisions
@@ -346,7 +428,8 @@ function createHub(options = {}) {
     const now = Date.now();
     const s = sessions.get(id) || { id, agent, state: 'ready', detail: '', question: '', permission: null, startedAt: null, endedAt: null, updatedAt: now };
     s.agent = agent;
-    if (typeof event.cwd === 'string') { s.project = path.basename(event.cwd); s.cwd = event.cwd; }
+    if (typeof event.cwd === 'string' && event.cwd) { s.project = path.basename(event.cwd); s.cwd = event.cwd; }
+    if (typeof event.model === 'string' && event.model.trim()) s.modelName = event.model.trim().slice(0, 60);
     const u = event.usage || event.token_usage;
     if (u && typeof u === 'object') {
       const tot = Number(u.total_tokens ?? ((Number(u.input_tokens || 0) + Number(u.output_tokens || 0)) || NaN));
@@ -360,29 +443,43 @@ function createHub(options = {}) {
     switch (name) {
       case 'SessionStart':
         s.state = 'ready'; setDetail(s, 'status.waitingForQuestion'); break;
-      case 'UserPromptSubmit':
-        s.startedAt = now; s.endedAt = null; s.state = 'running'; setDetail(s, 'status.workingNamed', { name: who.short }); s.question = ''; s.permission = null;
-        s.ask = null; s.plan = null; s.stats = {}; s.steps = []; s.files = []; s.commands = []; s.code = null; s.run = null;
-        s.prompt = String(event.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 240); s.lastMessage = ''; break;
+      case 'UserPromptSubmit': {
+        const cleanPrompt = String(event.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        const keepTurn = Boolean(event.preserve_same_prompt) && s.state === 'running' && !s.endedAt && s.prompt === cleanPrompt;
+        s.endedAt = null; s.state = 'running'; setDetail(s, 'status.workingNamed', { name: who.short });
+        if (!keepTurn) {
+          s.startedAt = now; s.question = ''; s.permission = null;
+          s.ask = null; s.plan = null; s.stats = {}; s.steps = []; s.files = []; s.commands = []; s.code = null; s.run = null;
+          s.prompt = cleanPrompt; s.lastMessage = '';
+        }
+        break;
+      }
+      case 'PostInvocation':
+        if (s.state !== 'error') { start(); s.state = 'running'; }
+        break;
       case 'PreToolUse':
         start();
-        // Step list for the Claude page: what Claude is doing, one line per tool call.
+        // Step list for the monitor page: what the agent is doing, one line per tool call.
         if (!['AskUserQuestion', 'ExitPlanMode'].includes(event.tool_name)) {
-          s.steps ||= []; s.steps.push({ tool: String(event.tool_name || ''), kind: toolKind(event.tool_name) || 'other', label: toolLabel(event), what: toolDetail(event).slice(0, 120), state: 'running' });
+          s.steps ||= []; s.steps.push({ tool: String(event.tool_name || ''), kind: toolKind(event.tool_name) || 'other', label: toolLabel(event, who.short), what: toolDetail(event).slice(0, 120), state: 'running' });
           if (s.steps.length > 12) s.steps.shift();
           // For the summary: which files were changed and which commands were run.
-          const file = event.tool_input?.file_path ? path.basename(String(event.tool_input.file_path)) : '';
+          const input = event.tool_input || {};
+          const rawFile = inputFileOf(input);
+          const file = rawFile ? path.basename(rawFile) : '';
+          const cmdText = input.command || input.CommandLine || '';
           s.files ||= []; s.commands ||= [];
           if (toolKind(event.tool_name) === 'edit' && file && !s.files.includes(file)) s.files.push(file);
-          if (toolKind(event.tool_name) === 'run' && event.tool_input?.command) s.commands.push(String(event.tool_input.command).slice(0, 80));
-          // The code Claude is changing right now (shown as a small red/green diff in the island).
-          const input = event.tool_input || {}, edit = Array.isArray(input.edits) ? input.edits[0] || {} : input;
+          if (toolKind(event.tool_name) === 'run' && cmdText) s.commands.push(String(cmdText).slice(0, 80));
+          // Live diff snippet shown in the island
+          const snippet = editSnippetOf(input);
           const cut = text => String(text || '').split('\n').map(l => l.replace(/\t/g, '  ').slice(0, 90)).filter((l, i, all) => l.trim() || (i > 0 && i < all.length - 1));
-          if (toolKind(event.tool_name) === 'edit' && file) {
-            const removed = cut(edit.old_string).slice(0, 3).map(text => ({ t: '-', text })), added = cut(edit.new_string ?? edit.content ?? input.content).slice(0, removed.length ? 3 : 6).map(text => ({ t: '+', text }));
+          if (toolKind(event.tool_name) === 'edit' && file && (snippet.oldText || snippet.newText)) {
+            const removed = cut(snippet.oldText).slice(0, 3).map(text => ({ t: '-', text }));
+            const added = cut(snippet.newText).slice(0, removed.length ? 3 : 6).map(text => ({ t: '+', text }));
             s.code = { file, lines: [...removed, ...added] };
           }
-          if (toolKind(event.tool_name) === 'run' && input.command) s.run = { command: String(input.command).slice(0, 80), out: [] };
+          if (toolKind(event.tool_name) === 'run' && cmdText) s.run = { command: String(cmdText).slice(0, 80), out: [] };
         }
         if (waiting.has(id)) break;
         s.state = 'running';
@@ -471,7 +568,7 @@ function createHub(options = {}) {
           }
           else if (route === STATUS_ROUTE) applyUsage(data);
           else {
-            const m = /[?&]agent=(codex|gemini|cursor)(?:&|$)/.exec(String(req.url));
+            const m = /[?&]agent=(codex|gemini|cursor|antigravity)(?:&|$)/.exec(String(req.url));
             held = apply(data, res, m ? m[1] : 'claude');
           }
         } catch {}
@@ -489,17 +586,17 @@ function createHub(options = {}) {
   function stop() { for (const id of [...waiting.keys()]) release(id); for (const id of [...replies.keys()]) answer(id, ''); try { server?.close(); } catch {} server = null; listening = false; }
 
   // One entry for the island: the session that needs you most first.
-  let codexCache = false, geminiCache = false, cursorCache = false;
+  let codexCache = false, geminiCache = false, cursorCache = false, antigravityCache = false;
   function view(agent = 'claude') {
     const who = AGENTS[agent] || AGENTS.claude;
     const list = [...sessions.values()].filter(s => (s.agent || 'claude') === agent).sort((a, b) => (RANK[b.state] - RANK[a.state]) || (b.updatedAt - a.updatedAt));
     const now = Date.now(), top = list[0];
     if (now - checkedAt > 5000) {
-      hooksCache = installed(); codexCache = codexInstalled(); geminiCache = geminiInstalled(); cursorCache = cursorInstalled();
+      hooksCache = installed(); codexCache = codexInstalled(); geminiCache = geminiInstalled(); cursorCache = cursorInstalled(); antigravityCache = antigravityInstalled();
       checkedAt = now;
     } // the files are read at most every 5 s
-    const hooks = agent === 'codex' ? codexCache : agent === 'gemini' ? geminiCache : agent === 'cursor' ? cursorCache : hooksCache;
-    const available = agent === 'codex' ? codexAvailable() : agent === 'gemini' ? geminiAvailable() : agent === 'cursor' ? cursorAvailable() : true;
+    const hooks = agent === 'codex' ? codexCache : agent === 'gemini' ? geminiCache : agent === 'cursor' ? cursorCache : agent === 'antigravity' ? antigravityCache : hooksCache;
+    const available = agent === 'codex' ? codexAvailable() : agent === 'gemini' ? geminiAvailable() : agent === 'cursor' ? cursorAvailable() : agent === 'antigravity' ? antigravityAvailable() : true;
     const errText = serverErrorKey ? t(serverErrorKey, { port: PORT }) : serverError;
     const base = { provider: who.id, name: who.name, agent, kind: 'hooks', hooksInstalled: hooks, available,
       model: agent === 'claude' ? getModel() : '', modelNow: top?.modelName || '', canReply: false, questionId: '', error: errText,
@@ -527,30 +624,44 @@ function createHub(options = {}) {
   return { projects, start, stop, install, uninstall, installed, installCodex, uninstallCodex, codexInstalled, codexAvailable,
     installGemini, uninstallGemini, geminiInstalled, geminiAvailable,
     installCursor, uninstallCursor, cursorInstalled, cursorAvailable,
+    installAntigravity, uninstallAntigravity, antigravityInstalled, antigravityAvailable,
     history: () => history.slice(), view, apply, applyUsage, decide, seen, reply, answerQuestions, decidePlan, pidOf, forgetWindow, getModel, setModel, PORT };
+}
+
+function inputFileOf(input = {}) {
+  return String(input.file_path || input.TargetFile || input.AbsolutePath || input.DirectoryPath || input.path || '');
+}
+
+function editSnippetOf(input = {}) {
+  const chunk = Array.isArray(input.ReplacementChunks) ? input.ReplacementChunks[0] || {} : null;
+  const edit = Array.isArray(input.edits) ? input.edits[0] || {} : input;
+  const oldText = chunk?.TargetContent ?? edit.old_string ?? input.TargetContent ?? '';
+  const newText = chunk?.ReplacementContent ?? edit.new_string ?? edit.content ?? input.ReplacementContent ?? input.CodeContent ?? input.content ?? '';
+  return { oldText, newText };
 }
 
 // Groups for "what Claude did" (read 3 · edited 2 · ran 1 ...).
 function toolKind(tool) {
-  if (tool === 'Read') return 'read';
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return 'edit';
-  if (/^(Bash|PowerShell|shell|exec_command|local_shell|unified_exec)$/i.test(tool)) return 'run';
-  if (/^apply_patch$/i.test(tool)) return 'edit';
-  if (/^(Grep|Glob)$/.test(tool)) return 'search';
-  if (/^(WebSearch|WebFetch)$/.test(tool)) return 'web';
-  if (/^(Agent|Task)$/.test(tool)) return 'agent';
+  if (/^(Read|view_file|view_file_outline|view_code_item|list_dir)$/i.test(tool)) return 'read';
+  if (/^(Edit|Write|MultiEdit|NotebookEdit|apply_patch|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(tool)) return 'edit';
+  if (/^(Bash|PowerShell|shell|exec_command|local_shell|unified_exec|run_command)$/i.test(tool)) return 'run';
+  if (/^(Grep|Glob|grep_search|find_by_name)$/i.test(tool)) return 'search';
+  if (/^(WebSearch|WebFetch|search_web|read_url_content)$/i.test(tool)) return 'web';
+  if (/^(Agent|Task|invoke_subagent)$/i.test(tool)) return 'agent';
   return '';
 }
 function toolLabelInfo(event, who = 'Claude') {
   const tool = String(event.tool_name || '');
-  const file = event.tool_input?.file_path ? path.basename(String(event.tool_input.file_path)) : '';
-  if (tool === 'Read') return { key: file ? 'tools.live.readingNamed' : 'tools.live.readingGeneric', params: file ? { file } : null };
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return { key: file ? 'tools.live.editingNamed' : 'tools.live.editingGeneric', params: file ? { file } : null };
-  if (/^(Bash|PowerShell|shell|exec_command|local_shell|unified_exec)$/i.test(tool)) return { key: 'tools.live.runningCommand', params: null };
-  if (/^(Grep|Glob)$/.test(tool)) return { key: 'tools.live.searchingCode', params: null };
-  if (/^(WebSearch|WebFetch)$/.test(tool)) return { key: 'tools.live.searchingWeb', params: null };
-  if (/^(Agent|Task)$/.test(tool)) return { key: 'tools.live.startingHelper', params: null };
+  const rawFile = inputFileOf(event.tool_input || {});
+  const file = rawFile ? path.basename(rawFile) : '';
+  const kind = toolKind(tool);
+  if (kind === 'read') return { key: file ? 'tools.live.readingNamed' : 'tools.live.readingGeneric', params: file ? { file } : null };
   if (/^apply_patch$/i.test(tool)) return { key: 'tools.live.editingFiles', params: null };
+  if (kind === 'edit') return { key: file ? 'tools.live.editingNamed' : 'tools.live.editingGeneric', params: file ? { file } : null };
+  if (kind === 'run') return { key: 'tools.live.runningCommand', params: null };
+  if (kind === 'search') return { key: 'tools.live.searchingCode', params: null };
+  if (kind === 'web') return { key: 'tools.live.searchingWeb', params: null };
+  if (kind === 'agent') return { key: 'tools.live.startingHelper', params: null };
   return tool ? { key: 'tools.live.usingTool', params: { tool } } : { key: 'status.workingNamed', params: { name: who } };
 }
 function toolLabel(event, who = 'Claude') {
@@ -560,7 +671,7 @@ function toolLabel(event, who = 'Claude') {
 // What exactly will happen, so you can judge before allowing.
 function toolDetail(event) {
   const input = event.tool_input || {};
-  const text = input.command || input.file_path || input.url || input.query || input.pattern || '';
+  const text = input.command || input.CommandLine || inputFileOf(input) || input.url || input.Url || input.query || input.Query || input.pattern || input.Pattern || input.SearchPath || '';
   return String(text).slice(0, 300);
 }
 // After its reset time a usage window starts again at 0%.
@@ -585,4 +696,4 @@ function errorLabel(type) {
   return key ? t(key) : String(type || t('status.unknown'));
 }
 
-module.exports = { createHub, EVENTS, CODEX_EVENTS, GEMINI_EVENTS, CURSOR_EVENTS, PORT, HOOK_URL };
+module.exports = { createHub, EVENTS, CODEX_EVENTS, GEMINI_EVENTS, CURSOR_EVENTS, ANTIGRAVITY_EVENTS, PORT, HOOK_URL };

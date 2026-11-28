@@ -23,12 +23,15 @@
       '$1[hidden]'
     );
 
-  const log = (name, details = {}) =>
-    console.log(
-      '[LumaDock window]',
-      name,
-      safe(JSON.stringify(details))
-    );
+  const log = (name, details = {}) => {
+    try {
+      console.log(
+        '[LumaDock window]',
+        name,
+        safe(JSON.stringify(details))
+      );
+    } catch {}
+  };
 
   async function inspectUI(win, code) {
     let timer;

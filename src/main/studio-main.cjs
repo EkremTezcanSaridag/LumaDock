@@ -11,6 +11,7 @@ const { analyzeClipboardContent, isSensitiveOwner } = require('../shared/content
 const { createZipFromPaths, convertImageFile } = require('./zip-and-media.cjs');
 const { setupSnipAndPin } = require('./snip-pin-main.cjs');
 const { createContextEngine } = require('./context-engine.cjs');
+const { listAudioMixer, controlAudioApp, setAudioDevice } = require('./linux-helpers.cjs');
 const i18n = require('../shared/i18n.cjs');
 
 const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -106,9 +107,11 @@ function setupStudio(electron, deps) {
   let preDuckLevels = new Map(); // proc -> oldVolume
 
   async function refreshAudioSessions(force = false) {
-    if (process.platform !== 'win32') return { ok: true, unsupported: true, devices: [], sessions: [] };
+    if (process.platform !== 'win32' && process.platform !== 'linux') return { ok: true, unsupported: true, devices: [], sessions: [] };
     if (!force && Date.now() - audioFetchedAt < 1400 && cachedAudio.devices) return cachedAudio;
-    const res = await execPsJson(AUDIO_MIXER_PS, ['-Action', 'list']).catch(() => ({ ok: false, devices: [], sessions: [] }));
+    const res = process.platform === 'linux'
+      ? await listAudioMixer().catch(() => ({ ok: false, devices: [], sessions: [] }))
+      : await execPsJson(AUDIO_MIXER_PS, ['-Action', 'list']).catch(() => ({ ok: false, devices: [], sessions: [] }));
     if (res?.ok) {
       cachedAudio = res;
       audioFetchedAt = Date.now();
@@ -116,22 +119,27 @@ function setupStudio(electron, deps) {
     return cachedAudio;
   }
 
+  async function setAppVolume(target, vol) {
+    if (process.platform === 'linux') return controlAudioApp('set-app', target, String(vol));
+    return execPsJson(AUDIO_MIXER_PS, ['-Action', 'set-app', '-Target', String(target), '-Value', String(vol)]);
+  }
+
   async function applyDucking(duck, isUndo = false) {
-    if (process.platform !== 'win32') return;
+    if (process.platform !== 'win32' && process.platform !== 'linux') return;
     try {
       if (duck) {
         const res = await refreshAudioSessions(true);
-        const musicApps = (res.sessions || []).filter(s => /^(?:spotify|music|itunes|vlc|foobar2000|chrome|msedge|firefox|brave)$/i.test(s.process) && s.volume > 25);
+        const musicApps = (res.sessions || []).filter(s => /^(?:spotify|music|itunes|vlc|foobar2000|chrome|chromium|msedge|firefox|brave)$/i.test(s.process) && s.volume > 25);
         if (musicApps.length) {
           for (const appItem of musicApps.slice(0, 4)) {
             if (!preDuckLevels.has(appItem.process)) preDuckLevels.set(appItem.process, appItem.volume);
-            await execPsJson(AUDIO_MIXER_PS, ['-Action', 'set-app', '-Target', String(appItem.pid), '-Value', String(Math.max(15, Math.round(appItem.volume * 0.35)))]);
+            await setAppVolume(appItem.pid, Math.max(15, Math.round(appItem.volume * 0.35)));
           }
           send('extras:toast', { text: i18n.t('studio.duckedToast') });
         }
       } else if (preDuckLevels.size) {
         for (const [proc, oldVol] of preDuckLevels.entries()) {
-          await execPsJson(AUDIO_MIXER_PS, ['-Action', 'set-app', '-Target', proc, '-Value', String(oldVol)]);
+          await setAppVolume(proc, oldVol);
         }
         preDuckLevels.clear();
         if (!isUndo) send('extras:toast', { text: i18n.t('studio.restoredAudioToast') });
@@ -144,7 +152,7 @@ function setupStudio(electron, deps) {
     const pid = Number(payload?.pid);
     const vol = Math.max(0, Math.min(100, Math.round(Number(payload?.volume) || 0)));
     if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(i18n.t('common.notFound'));
-    const res = await execPsJson(AUDIO_MIXER_PS, ['-Action', 'set-app', '-Target', String(pid), '-Value', String(vol)]);
+    const res = await setAppVolume(pid, vol);
     cachedAudio = res; audioFetchedAt = Date.now();
     return res;
   });
@@ -152,14 +160,18 @@ function setupStudio(electron, deps) {
     const pid = Number(payload?.pid);
     if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(i18n.t('common.notFound'));
     const muted = payload?.muted ? '1' : '0';
-    const res = await execPsJson(AUDIO_MIXER_PS, ['-Action', 'mute-app', '-Target', String(pid), '-Value', muted]);
+    const res = process.platform === 'linux'
+      ? await controlAudioApp('mute-app', String(pid), muted)
+      : await execPsJson(AUDIO_MIXER_PS, ['-Action', 'mute-app', '-Target', String(pid), '-Value', muted]);
     cachedAudio = res; audioFetchedAt = Date.now();
     return res;
   });
   handle('extras:audio-set-device', async payload => {
     const id = String(payload?.id || '').trim();
     if (!id || id.length > 200) throw new Error(i18n.t('common.notFound'));
-    const res = await execPsJson(AUDIO_MIXER_PS, ['-Action', 'set-device', '-Target', id]);
+    const res = process.platform === 'linux'
+      ? await setAudioDevice(id)
+      : await execPsJson(AUDIO_MIXER_PS, ['-Action', 'set-device', '-Target', id]);
     cachedAudio = res; audioFetchedAt = Date.now();
     return res;
   });
@@ -261,7 +273,7 @@ function setupStudio(electron, deps) {
   const setShieldState = on => {
     const next = Boolean(on);
     const shield = ctxEngine.setPresentationShield(next);
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' || process.platform === 'linux') {
       try { writeVolCmd?.(`mic-mute ${shield ? '1' : '0'}`); } catch {}
     }
     return { shield, state: ctxEngine.getState() };

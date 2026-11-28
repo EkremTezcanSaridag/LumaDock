@@ -1,4 +1,5 @@
 delete process.env.ELECTRON_RUN_AS_NODE;
+require('./src/main/linux-helpers.cjs').guardStdioStreams();
 require('./src/main/tray-main.cjs'); // first: tray icon + only one LumaDock at a time
 require('./src/main/island-window-main');
 const {
@@ -34,6 +35,7 @@ const {
   collectPagedSpotifyTracks,
   collectPagedSpotifyPlaylists
 } = require('./src/main/spotify-helpers.cjs');
+const { readLinuxMedia, sendLinuxMediaCommand, positionLinuxWindow } = require('./src/main/linux-helpers.cjs');
 const i18n = require('./src/shared/i18n.cjs');
 
 require('./src/main/project-mode-main');
@@ -46,6 +48,8 @@ if (process.platform === 'win32') {
   app.setAppUserModelId(
     'com.lumadock.assistant'
   );
+} else if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-transparent-visuals');
 }
 
 
@@ -55,10 +59,15 @@ if (process.platform === 'win32') {
 
 const PANEL_WIDTH = 860; // wide and low, like NotchNook
 const PANEL_HEIGHT = 320;
+const MASCOT_WINDOW_TITLE = 'LumaDock Island';
+const isLinux = process.platform === 'linux';
+const isLinuxWayland = isLinux && Boolean(process.env.WAYLAND_DISPLAY);
 
 let mascotWindow = null;
 let pointerTimer = null;
 let mascotInteractive = false;
+let lastLinuxShapeKey = '';
+let lastLinuxPosAt = 0;
 
 
 // ============================================================
@@ -2356,6 +2365,10 @@ const artworkInFlight = new Set();
 const mediaCmdFile = path.join(os.tmpdir(), 'lumadock-media-cmd.txt');
 
 function sendMediaCommand(cmd) {
+  if (process.platform === 'linux') {
+    sendLinuxMediaCommand(cmd).catch(() => {});
+    return;
+  }
   try {
     fs.writeFileSync(mediaCmdFile, String(cmd).trim(), 'utf8');
   } catch {}
@@ -2427,7 +2440,39 @@ function getArtworkOrFetchBackground(title, artist) {
   return '';
 }
 
+let linuxMediaTimer = null;
+function startLinuxMediaWatcher() {
+  if (process.platform !== 'linux' || linuxMediaTimer) return;
+  let lastKey = '';
+  const poll = async () => {
+    if (app.isQuitting) return;
+    try {
+      const parsed = await readLinuxMedia();
+      if (parsed.active && parsed.title) {
+        const clean = normalizeTrackMeta(parsed.title, parsed.artist);
+        parsed.cleanTitle = clean.title || parsed.title;
+        parsed.cleanArtist = clean.artist || parsed.artist || '';
+        const cover = getArtworkOrFetchBackground(parsed.title, parsed.artist);
+        parsed.image_url = cover || parsed.thumb || '';
+      }
+      const key = JSON.stringify([parsed.active, parsed.is_playing, parsed.title, parsed.artist, Math.round((parsed.position || 0) / 1000)]);
+      latestWindowsMedia = parsed;
+      if (key !== lastKey && mascotWindow && !mascotWindow.isDestroyed()) {
+        lastKey = key;
+        mascotWindow.webContents.send('media:state-changed', latestWindowsMedia);
+      }
+    } catch {}
+  };
+  poll();
+  linuxMediaTimer = setInterval(poll, 1200);
+  linuxMediaTimer.unref?.();
+}
+
 function startWindowsMediaWatcher() {
+  if (process.platform === 'linux') {
+    startLinuxMediaWatcher();
+    return;
+  }
   if (process.platform !== 'win32' || mediaWatchChild) return;
   const scriptPath = path.join(__dirname, 'src', 'native', 'media-watch.ps1');
   if (!fs.existsSync(scriptPath)) return;
@@ -4405,6 +4450,23 @@ function positionMascot() {
     y,
     false
   );
+
+  if (isLinuxWayland && mascotWindow.isVisible()) {
+    const now = Date.now();
+    if (now - lastLinuxPosAt >= 120) {
+      lastLinuxPosAt = now;
+      positionLinuxWindow({
+        title: MASCOT_WINDOW_TITLE,
+        pid: process.pid,
+        x,
+        y,
+        width: PANEL_WIDTH,
+        height: PANEL_HEIGHT,
+        alwaysOnTop: true,
+        sticky: true
+      }).catch(() => {});
+    }
+  }
 }
 
 app.on('lumadock-fullscreen', active => {
@@ -4430,6 +4492,10 @@ let lastPointerKey = '';
 let lastPointerAt = 0;
 
 function sendPointer() {
+  if (isLinuxWayland) {
+    return;
+  }
+
   if (
     !mascotWindow ||
     mascotWindow.isDestroyed() ||
@@ -4511,6 +4577,12 @@ function setMascotInteractive(
     return;
   }
 
+  if (isLinux) {
+    mascotInteractive = true;
+    mascotWindow.setIgnoreMouseEvents(false);
+    return;
+  }
+
 
   const next =
     Boolean(
@@ -4547,6 +4619,7 @@ function setMascotInteractive(
 function createMascot() {
   mascotWindow =
     new BrowserWindow({
+      title: MASCOT_WINDOW_TITLE,
       icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon-512.png'), // Robo under the island (Alt+Tab, Task Manager)
       width:
         PANEL_WIDTH,
@@ -4632,6 +4705,11 @@ function createMascot() {
     false
   );
 
+  if (isLinux && typeof mascotWindow.setShape === 'function') {
+    const restRect = { x: Math.round((PANEL_WIDTH - 164) / 2), y: 0, width: 164, height: 44 };
+    lastLinuxShapeKey = `${restRect.x},${restRect.y},${restRect.width},${restRect.height}`;
+    try { mascotWindow.setShape([restRect]); } catch {}
+  }
 
   positionMascot();
 
@@ -4665,6 +4743,11 @@ function createMascot() {
       mascotWindow.showInactive();
       mascotWindow.setAlwaysOnTop(true, 'screen-saver');
       mascotWindow.moveTop();
+      positionMascot();
+      if (isLinuxWayland) {
+        setTimeout(() => positionMascot(), 160);
+        setTimeout(() => positionMascot(), 450);
+      }
     }
   );
 
@@ -4936,6 +5019,26 @@ ipcMain.on(
   }
 );
 
+ipcMain.on('island:set-shape', (_event, rects) => {
+  if (!isLinux || !mascotWindow || mascotWindow.isDestroyed() || typeof mascotWindow.setShape !== 'function') return;
+  if (!Array.isArray(rects)) return;
+  const clean = [];
+  for (const r of rects) {
+    if (!r || typeof r !== 'object') continue;
+    const x = Math.max(0, Math.min(PANEL_WIDTH - 1, Math.round(Number(r.x) || 0)));
+    const y = Math.max(0, Math.min(PANEL_HEIGHT - 1, Math.round(Number(r.y) || 0)));
+    const width = Math.max(1, Math.min(PANEL_WIDTH - x, Math.round(Number(r.width) || 1)));
+    const height = Math.max(1, Math.min(PANEL_HEIGHT - y, Math.round(Number(r.height) || 1)));
+    clean.push({ x, y, width, height });
+    if (clean.length >= 8) break;
+  }
+  if (!clean.length) return;
+  const key = clean.map(r => `${r.x},${r.y},${r.width},${r.height}`).join(';');
+  if (key === lastLinuxShapeKey) return;
+  lastLinuxShapeKey = key;
+  try { mascotWindow.setShape(clean); } catch {}
+});
+
 
 ipcMain.on(
   'window:close',
@@ -5059,6 +5162,10 @@ app.on(
   'before-quit',
 
   () => {
+    if (linuxMediaTimer) {
+      clearInterval(linuxMediaTimer);
+      linuxMediaTimer = null;
+    }
     if (
       pointerTimer
     ) {

@@ -4,6 +4,7 @@
 <head>
 
 <meta charset="UTF-8">
+<title>LumaDock Island</title>
 
 <style>
 
@@ -4510,6 +4511,10 @@ window.lumadock.onPointer(
     }
 
 
+    if (window.lumadock?.platform === 'linux' && !position.insideWindow && document.querySelector(':hover')) {
+      return;
+    }
+
     pointer = {
       x:
         position.x,
@@ -5138,6 +5143,27 @@ function typingNow() {
 }
 
 
+function sendLinuxShape() {
+  if (window.lumadock?.platform !== 'linux' || !window.lumadock?.setIslandShape) return;
+  if (window.__lumadockDragging?.()) {
+    window.lumadock.setIslandShape([{ x: 0, y: 0, width: Math.ceil(innerWidth), height: Math.ceil(innerHeight) }]);
+    return;
+  }
+  const rects = [];
+  const addPad = (b, padX = 12, padTop = 0, padBot = 14) => {
+    if (!b || !(b.width > 0) || !(b.height > 0)) return;
+    const x = Math.max(0, Math.floor(b.x - padX));
+    const y = Math.max(0, Math.floor(b.y - padTop));
+    const right = Math.min(Math.ceil(innerWidth), Math.ceil(b.x + b.width + padX));
+    const bottom = Math.min(Math.ceil(innerHeight), Math.ceil(b.y + b.height + padBot));
+    if (right > x && bottom > y) rects.push({ x, y, width: right - x, height: bottom - y });
+  };
+  addPad(islandBounds, 12, 0, 14);
+  if (hit.splitPill) addPad(hit.splitPill, 8, 6, 8);
+  if (hit.actionStrip) addPad(hit.actionStrip, 8, 6, 8);
+  if (rects.length) window.lumadock.setIslandShape(rects);
+}
+
 // ============================================================
 // RENDER
 // ============================================================
@@ -5195,9 +5221,7 @@ function drawIslandFrame(
       false
     );
 
-
-    
-
+    sendLinuxShape();
 
     return;
   }
@@ -5326,6 +5350,8 @@ function drawIslandFrame(
     overHit
   );
 
+  sendLinuxShape();
+
 
   const cursorNow = overHit ? 'pointer' : 'default';
 
@@ -5395,8 +5421,20 @@ addEventListener(
 
     pointer.known =
       true;
-  }
+  },
+
+  true
 );
+
+document.addEventListener('mouseleave', () => {
+  if (!window.__lumadockDragging?.()) pointer.known = false;
+});
+
+addEventListener('blur', () => {
+  if (!window.__lumadockDragging?.() && !document.querySelector(':hover')) {
+    pointer.known = false;
+  }
+});
 
 
 // ============================================================

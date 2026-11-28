@@ -10,5 +10,9 @@ contextBridge.exposeInMainWorld('lumadockOverlay', {
   onEyedropperInit: cb => ipcRenderer.on('eyedropper:init', (_e, data) => cb(data)),
   eyedropperComplete: payload => ipcRenderer.invoke('eyedropper:complete', payload),
   eyedropperCancel: () => ipcRenderer.invoke('eyedropper:cancel'),
-  rulerCopy: text => ipcRenderer.invoke('eyedropper:ruler-copy', { text })
+  rulerCopy: text => ipcRenderer.invoke('eyedropper:ruler-copy', { text }),
+  onStickyInit: cb => ipcRenderer.on('sticky:init', (_e, data) => cb(data)),
+  onStickyUpdate: cb => ipcRenderer.on('sticky:update', (_e, data) => cb(data)),
+  stickySave: payload => ipcRenderer.invoke('sticky:save', payload),
+  stickyAction: payload => ipcRenderer.invoke('sticky:action', payload)
 });

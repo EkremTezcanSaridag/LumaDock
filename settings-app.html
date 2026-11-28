@@ -738,9 +738,9 @@ function drawNews() {
 }
 
 // ---------- Home ----------
-const AI_COLOUR = { claudecode: '#d97757', codex: '#3b82f6', gemini: '#4285f4', cursor: '#a855f7', claude: '#e8a87c', chatgpt: '#10a37f', webMonitor: '#7ab8ff' };
+const AI_COLOUR = { claudecode: '#d97757', codex: '#3b82f6', antigravity: '#38bdf8', gemini: '#4285f4', cursor: '#a855f7', claude: '#e8a87c', chatgpt: '#10a37f', webMonitor: '#7ab8ff' };
 const LAMP = { running: '#ffb35c', sending: '#ffb35c', question: '#ffb35c', done: '#8fd65a', error: '#ff6b6b', ready: '#8fd65a', off: '#8fd65a' };
-const AGENT_OF = { 'Claude Code': 'claudecode', Codex: 'codex', 'Gemini CLI': 'gemini', 'Cursor Agent': 'cursor', Claude: 'claude', ChatGPT: 'chatgpt' };
+const AGENT_OF = { 'Claude Code': 'claudecode', Codex: 'codex', Antigravity: 'antigravity', 'Gemini CLI': 'gemini', 'Cursor Agent': 'cursor', Claude: 'claude', ChatGPT: 'chatgpt' };
 let home = null, cxs = null, ghHome = null;
 async function loadHome() {
   const [h, c, g] = await Promise.all([
@@ -887,7 +887,7 @@ async function toggleConnect(id, on) {
   const name = (st('cx.' + id) || [id])[0];
   const r = await S.connect(id, on);
   if (r?.ok === false) { toast(r.error || '?', true); return loadConnect(); }
-  cxNote[id] = on && ['claudecode', 'codex', 'gemini', 'cursor'].includes(id) ? st('cxRestart', { name }) + (id === 'codex' ? ' ' + st('cxCodexTrust') : '') : '';
+  cxNote[id] = on && ['claudecode', 'codex', 'antigravity', 'gemini', 'cursor'].includes(id) ? st('cxRestart', { name }) + (id === 'codex' ? ' ' + st('cxCodexTrust') : '') : '';
   cxs = r; drawConnect();
 }
 

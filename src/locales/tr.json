@@ -209,6 +209,7 @@
     "seeActivityTitle": "{name} ne yapıyor anında görün",
     "seeActivityClaude": "Çalışıyor, soru soruyor, tamamlandı veya hata: telefonunuzdan kontrol etseniz bile LumaDock anında gösterir.",
     "seeActivityCodex": "Çalışıyor, soru soruyor, tamamlandı veya hata: siz başka işle uğraşırken LumaDock takip eder.",
+    "seeActivityAntigravity": "Antigravity araç adımlarını, aktif modeli, hataları ve tamamlanan turları adadan canlı takip eder.",
     "connectedWaiting": "Bağlandı. LumaDock başlaması bekleniyor.",
     "connectInApp": "LumaDock'ta Bağla",
     "connectOneSwitchHint": "LumaDock → Bağlantılar'da tek bir anahtar. Gerisini LumaDock halleder.",
@@ -628,7 +629,20 @@
     "vaultTab": "Kasa",
     "vaultEmpty": "Kasa boş",
     "vaultEmptySub": "Kalıcı sabitlemek için son kopyalardaki simgesine tıklayın.",
-    "noteTab": "Not",
+    "noteTab": "Karalama",
+    "stickyTab": "Yapışkan Notlar",
+    "stickyNew": "+ Yapışkan Not",
+    "stickySearchPh": "Notlarda ara...",
+    "stickyTitlePh": "Not başlığı...",
+    "stickyBodyPh": "Yapışkan notunu yaz...",
+    "stickyPinBtn": "Masaüstüne Yapıştır",
+    "stickyPinnedBtn": "Masaüstünde",
+    "stickyUnpinBtn": "Pencereyi Kapat",
+    "stickyPinScratch": "Yapışkan Not Yap",
+    "stickyUntitled": "Başlıksız not",
+    "stickyEmptyTitle": "Henüz yapışkan not yok",
+    "stickyEmptySub": "Renkli yapışkan notlar oluşturup masaüstünde istediğin yere sabitleyebilirsin.",
+    "stickyEmptyCta": "Oluştur ve Masaüstüne Yapıştır",
     "promptsTab": "Şablonlar",
     "todoPh": "Hızlı görev ekle…",
     "promptBodyPh": "Yeniden kullanılabilir prompt şablonu yazın…",
@@ -1317,6 +1331,10 @@
       "codex": [
         "Codex",
         "OpenAI Codex kodlama yaparken takip eder."
+      ],
+      "antigravity": [
+        "Antigravity",
+        "Google Antigravity kodlama oturumlarını, araç adımlarını ve bitişlerini kancalarla takip eder."
       ],
       "gemini": [
         "Gemini CLI",

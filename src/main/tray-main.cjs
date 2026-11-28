@@ -3,8 +3,11 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 // start with Windows, restart and quit. The island itself has no taskbar button, so this is the
 // place where you can always find and close LumaDock. Also: only one LumaDock runs at a time.
 const { app, Tray, Menu, nativeImage, BrowserWindow, ipcMain } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const i18n = require('../shared/i18n.cjs');
+const { buildAutostartDesktop } = require('./linux-helpers.cjs');
 
 let tray = null;
 
@@ -29,7 +32,11 @@ function loginOptions() {
   if (app.isPackaged || process.platform === 'darwin') return {};
   return { path: process.execPath, args: [path.resolve(app.getAppPath())] };
 }
+const linuxAutostartPath = () => path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'lumadock.desktop');
 function startsWithWindows() {
+  if (process.platform === 'linux') {
+    try { return fs.existsSync(linuxAutostartPath()); } catch { return false; }
+  }
   try {
     const s = app.getLoginItemSettings(loginOptions());
     return Boolean(s.openAtLogin && s.executableWillLaunchAtLogin !== false);
@@ -44,6 +51,20 @@ function broadcastLogin() {
   }
 }
 function setStartsWithWindows(on) {
+  if (process.platform === 'linux') {
+    try {
+      const desktopFile = linuxAutostartPath();
+      if (on) {
+        fs.mkdirSync(path.dirname(desktopFile), { recursive: true });
+        fs.writeFileSync(desktopFile, buildAutostartDesktop(process.execPath, app.getAppPath(), app.isPackaged), 'utf8');
+      } else {
+        fs.rmSync(desktopFile, { force: true });
+      }
+    } catch {}
+    buildMenu();
+    broadcastLogin();
+    return;
+  }
   try {
     app.setLoginItemSettings({ ...loginOptions(), openAtLogin: !!on });
   } catch {}

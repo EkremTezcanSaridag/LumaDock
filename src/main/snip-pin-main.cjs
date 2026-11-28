@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const i18n = require('../shared/i18n.cjs');
+const { captureDisplayImage } = require('./linux-helpers.cjs');
 
 function setupSnipAndPin(electron, deps) {
   const { app, BrowserWindow, screen, desktopCapturer, clipboard, nativeImage, ipcMain, dialog } = electron;
@@ -91,16 +92,12 @@ function setupSnipAndPin(electron, deps) {
     const sf = disp.scaleFactor || 1;
     try { app.emit('lumadock-temp-hide', true); } catch {}
     await new Promise(r => setTimeout(r, 120));
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: Math.round(disp.bounds.width * sf), height: Math.round(disp.bounds.height * sf) }
-    });
-    const match = sources.find(s => String(s.display_id) === String(disp.id)) || sources[0];
-    if (!match || match.thumbnail.isEmpty()) {
+    const thumb = await captureDisplayImage({ desktopCapturer, nativeImage }, disp);
+    if (!thumb) {
       try { app.emit('lumadock-temp-hide', false); } catch {}
       throw new Error('Screen capture unavailable.');
     }
-    return { pt, disp, sf, match };
+    return { pt, disp, sf, match: { display_id: String(disp.id), thumbnail: thumb } };
   }
 
   async function startSnip(options = {}) {
