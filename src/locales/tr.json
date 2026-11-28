@@ -1671,6 +1671,11 @@
     "rulerHint": "Piksel ölçmek için sürükle · R: Renk Seçici",
     "startRecBtn": "Ekran Kaydet",
     "stopRecBtn": "Kaydı Durdur",
+    "recMicOn": "Mikrofon Açık",
+    "recMicOff": "Mikrofon Kapalı",
+    "recSource": "Kaynak",
+    "profilesTitle": "Proje Profilleri",
+    "profileDirPh": "C:\\proje\\klasoru",
     "recSavedToast": "Ekran kaydı kaydedildi",
     "shieldOnToast": "Gizlilik Kalkanı AÇIK",
     "shieldOffToast": "Gizlilik Kalkanı KAPALI"

@@ -300,6 +300,10 @@
     sshTunnelList: () => ipcRenderer.invoke('power:ssh-tunnel-list'),
     sshTunnelStart: spec => ipcRenderer.invoke('power:ssh-tunnel-start', spec),
     sshTunnelStop: id => ipcRenderer.invoke('power:ssh-tunnel-stop', { id }),
+    profilesList: () => ipcRenderer.invoke('power:profiles-list'),
+    profilesSave: profile => ipcRenderer.invoke('power:profiles-save', profile),
+    profilesDel: id => ipcRenderer.invoke('power:profiles-del', { id }),
+    profilesRun: id => ipcRenderer.invoke('power:profiles-run', { id }),
     devKitEval: payload => ipcRenderer.invoke('power:dev-kit', payload),
     settingsFrame: url => ipcRenderer.send('settings-app:frame', url), // the settings app's own Robo
     // packs (license-main.cjs): which paid apps are open

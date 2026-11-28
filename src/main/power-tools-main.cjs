@@ -799,6 +799,46 @@ function setupPowerTools(electron, deps) {
     return { items: listTunnels() };
   });
 
+  // ---------- 9. One-Click Project Profiles ----------
+  let profiles = readJson('project-profiles.json', []);
+  if (!Array.isArray(profiles)) profiles = [];
+  const saveProfiles = () => writeJson('project-profiles.json', profiles.slice(0, 16));
+  handle('power:profiles-list', async () => ({ items: profiles }));
+  handle('power:profiles-save', async payload => {
+    const name = String(payload?.name || '').trim().slice(0, 40);
+    if (!name) throw new Error('Profile name required.');
+    const dir = String(payload?.dir || '').trim().slice(0, 300);
+    const url = String(payload?.url || '').trim().slice(0, 300);
+    if (url && !/^https?:\/\/\S+/i.test(url)) throw new Error('Profile URL must be http:// or https://');
+    const dockerIds = (Array.isArray(payload?.dockerIds) ? payload.dockerIds : String(payload?.dockerIds || '').split(','))
+      .map(s => String(s || '').trim()).filter(s => /^[a-z0-9_.-]{2,64}$/i.test(s)).slice(0, 6);
+    const entry = { id: 'prof-' + crypto.randomBytes(3).toString('hex'), name, dir, url, dockerIds };
+    profiles = [entry, ...profiles.filter(p => p.name.toLowerCase() !== name.toLowerCase())].slice(0, 16);
+    saveProfiles();
+    return { items: profiles };
+  });
+  handle('power:profiles-del', async payload => {
+    profiles = profiles.filter(p => p.id !== payload?.id);
+    saveProfiles();
+    return { items: profiles };
+  });
+  handle('power:profiles-run', async payload => {
+    const prof = profiles.find(p => p.id === payload?.id);
+    if (!prof) throw new Error('Profile not found.');
+    if (prof.dir && fs.existsSync(prof.dir)) {
+      execFile('code', [prof.dir], { windowsHide: true }, err => { if (err) shell.openPath(prof.dir).catch(() => {}); });
+    }
+    for (const cid of (prof.dockerIds || [])) {
+      if (/^[a-z0-9_.-]{2,64}$/i.test(cid)) {
+        execFileAsync('docker', ['start', cid], 8000).catch(() => {});
+      }
+    }
+    if (prof.url && /^https?:\/\/\S+/i.test(prof.url)) {
+      shell.openExternal(prof.url).catch(() => {});
+    }
+    return { launched: prof.id };
+  });
+
   // ---------- 10. DevKit (Cron Explainer & Safe Regex Tester) ----------
   handle('power:dev-kit', async payload => {
     const mode = String(payload?.mode || '');

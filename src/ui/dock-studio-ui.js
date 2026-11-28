@@ -66,7 +66,9 @@
   let ctxState = { rules: {}, context: 'general', ducked: false, caffeine: false, shield: false, workspaces: [], standup: {} };
   let audioData = { devices: [], sessions: [], activeDeviceId: '', unsupported: false };
   let monitorsList = [];
-  let recorder = null, recChunks = [], recStream = null, recStartedAt = 0;
+  let recorder = null, recChunks = [], recStream = null, recAudioStream = null, recStartedAt = 0, recMicOn = false, recTimerHandle = null;
+  let screenSources = [], recSourceId = '';
+  let profilesList = [], newProfName = '', newProfDir = '', newProfUrl = '';
   let winList = [];
   let pinCount = 0;
   let timeline = { providers: [], history: [], standup: {} };
@@ -83,8 +85,15 @@
   const refreshWindows = () => api.winList?.().then(r => { if (r?.ok) winList = r.windows || []; }).catch(() => {});
   const refreshTimeline = () => api.aiTimeline?.().then(r => { if (r?.ok) timeline = r; }).catch(() => {});
   const refreshWatchdog = () => api.watchdogList?.().then(r => { if (r?.ok) watchdog = r; }).catch(() => {});
+  const refreshSources = () => api.screenSourcesList?.().then(r => { if (r?.ok) screenSources = r.sources || []; }).catch(() => {});
+  const refreshProfiles = () => api.profilesList?.().then(r => { if (r?.ok) profilesList = r.items || []; }).catch(() => {});
 
-  setTimeout(() => { refreshContext(); refreshWatchdog(); }, 1800);
+  const fmtRecElapsed = () => {
+    const sec = Math.max(0, Math.floor((Date.now() - recStartedAt) / 1000));
+    return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  };
+
+  setTimeout(() => { refreshContext(); refreshWatchdog(); refreshProfiles(); }, 1800);
 
   async function convertImageClientWebp(dataUrl, filePath) {
     const img = new Image();
@@ -252,6 +261,7 @@
   };
 
   window.__lumadockSplitPill = () => {
+    if (recorder) return { label: `REC ${fmtRecElapsed()}`, color: '#ff5f56', view: 'studio' };
     if (ctxState.shield) return { label: t('studio.shieldShort'), color: '#ff9a9e', view: 'studio' };
     if (watchdog.state?.running) return { label: `Build: ${watchdog.state.name.slice(0, 12)}`, color: '#ffd166', view: 'relay' };
     const focus = window.__lumadockFocus;
@@ -304,7 +314,7 @@
             ${devs.length ? `<div class="st-pills">${devs.map(d =>
               `<button type="button" class="st-btn ${d.active ? 'on' : ''}" style="width:100%;text-align:left" data-audio-dev="${esc(d.id)}">${esc(d.name)}</button>`).join('')}</div>` : `<small>${esc(t('studio.noDevices'))}</small>`}
             <h4 style="margin-top:6px">${esc(t('studio.brightnessTitle'))}</h4>
-            ${monitorsList.length ? monitorsList.map(m => `<div class="st-row"><small style="max-width:95px">${esc(m.name || 'Display')}</small><input type="range" class="st-slider" min="0" max="100" value="${m.brightness}" data-bright-id="${esc(m.id)}"><small>${m.brightness}%</small></div>`).join('') : `<small>${esc(t('studio.brightnessEmpty'))}</small>`}
+            ${monitorsList.length ? monitorsList.map(m => { const val = Number(m.value ?? m.brightness ?? 50); return `<div class="st-row"><small style="max-width:95px">${esc(m.name || 'Display')}</small><input type="range" class="st-slider" min="0" max="100" value="${val}" data-bright-id="${esc(m.id)}"><small data-bright-lbl="${esc(m.id)}">${val}%</small></div>`; }).join('') : `<small>${esc(t('studio.brightnessEmpty'))}</small>`}
             <h4 style="margin-top:6px">${esc(t('studio.smartDuckTitle'))}</h4>
             <div class="st-row"><small>${esc(t('studio.smartDuckSub'))}</small><button type="button" class="st-btn ${ctxState.rules.meetingDuck ? 'on' : ''}" data-rule="meetingDuck">${ctxState.rules.meetingDuck ? t('common.on') : t('common.off')}</button></div>
             ${ctxState.undoAvailable ? `<button type="button" class="st-btn pri" data-act="undo-ctx">${ico('undo')}${esc(t('studio.undoAuto'))}</button>` : ''}
@@ -324,7 +334,9 @@
             <div class="st-pills">
               <button type="button" class="st-btn pri" data-act="snip">${ico('snip')}${esc(t('studio.btnSnip'))} (Ctrl+Alt+S)</button>
               <button type="button" class="st-btn" data-act="ruler">${esc(t('studio.rulerBtn'))}</button>
-              <button type="button" class="st-btn ${recorder ? 'bad' : ''}" data-act="rec">${recorder ? esc(t('studio.stopRecBtn')) : esc(t('studio.startRecBtn'))}</button>
+              <button type="button" class="st-btn ${recorder ? 'bad' : ''}" data-act="rec" id="st-rec-btn">${recorder ? `${esc(t('studio.stopRecBtn'))} (${fmtRecElapsed()})` : esc(t('studio.startRecBtn'))}</button>
+              <button type="button" class="st-btn ${recMicOn ? 'on' : ''}" data-act="rec-mic">${esc(recMicOn ? t('studio.recMicOn') : t('studio.recMicOff'))}</button>
+              ${screenSources.length ? `<select id="st-rec-src" style="max-width:155px">${screenSources.map(s => `<option value="${esc(s.id)}" ${recSourceId === s.id ? 'selected' : ''}>${esc(s.kind === 'screen' ? '[Screen] ' : '[Win] ')}${esc(s.name)}</option>`).join('')}</select>` : ''}
               <button type="button" class="st-btn" data-act="pin-active">${ico('pin')}${esc(t('studio.btnPinActive'))} (Ctrl+Alt+P)</button>
               <button type="button" class="st-btn ${ctxState.caffeine ? 'on' : ''}" data-act="caffeine">${ico('caffeine')}Caffeine: ${ctxState.caffeine ? t('common.on') : t('common.off')}</button>
               <button type="button" class="st-btn ${ctxState.shield ? 'bad' : ''}" data-act="shield">${ico('shield')}${esc(t('studio.btnShield'))}: ${ctxState.shield ? t('common.on') : t('common.off')}</button>
@@ -333,14 +345,18 @@
             ${targetWin ? `<div class="st-row"><small>${esc(t('studio.lastWindow'))}: <b>${esc(targetWin.process)}</b> — ${esc(targetWin.title)}</small></div>` : ''}
           </div>
           <div class="st-card">
-            <h4>${esc(t('studio.workspacesTitle'))}</h4>
+            <h4>${esc(t('studio.workspacesTitle'))} &amp; ${esc(t('studio.profilesTitle'))}</h4>
+            ${profilesList.map(p => `<div class="st-row"><div style="min-width:0;flex:1"><b>${esc(p.name)}</b> <small>${esc(p.dir || p.url || '')}</small></div>
+              <div class="st-pills"><button type="button" class="st-btn pri" data-prof-go="${esc(p.id)}">${esc(t('studio.launch'))}</button><button type="button" class="st-btn" data-prof-del="${esc(p.id)}">${ico('x')}</button></div>
+            </div>`).join('')}
             ${(ctxState.workspaces || []).map(w => `<div class="st-row"><div style="min-width:0;flex:1"><b>${esc(w.name)}</b></div>
               <div class="st-pills"><button type="button" class="st-btn pri" data-ws-go="${esc(w.id)}">${esc(t('studio.launch'))}</button><button type="button" class="st-btn" data-ws-del="${esc(w.id)}">${ico('x')}</button></div>
             </div>`).join('')}
             <div class="st-row" style="margin-top:auto">
-              <input id="st-ws-name" type="text" placeholder="${esc(t('studio.cmdNamePh'))}" value="${esc(newWsName)}" style="width:82px">
-              <input id="st-ws-target" type="text" placeholder="https://..." value="${esc(newWsTarget)}" style="flex:1">
-              <button type="button" class="st-btn" data-act="ws-add">+</button>
+              <input id="st-prof-name" type="text" placeholder="${esc(t('studio.cmdNamePh'))}" value="${esc(newProfName)}" style="width:62px;min-width:0">
+              <input id="st-prof-dir" type="text" placeholder="${esc(t('studio.profileDirPh'))}" value="${esc(newProfDir)}" style="flex:1;min-width:60px">
+              <input id="st-prof-url" type="text" placeholder="http://localhost:3000" value="${esc(newProfUrl)}" style="width:88px;min-width:0">
+              <button type="button" class="st-btn" data-act="prof-add">+</button>
             </div>
           </div>
         </div>` : studioTab === 'windows' ? `
@@ -425,11 +441,20 @@
     if (e.target.id === 'st-job-cmd') newJobCmd = e.target.value;
     if (e.target.id === 'st-ws-name') newWsName = e.target.value;
     if (e.target.id === 'st-ws-target') newWsTarget = e.target.value;
+    if (e.target.id === 'st-prof-name') newProfName = e.target.value;
+    if (e.target.id === 'st-prof-dir') newProfDir = e.target.value;
+    if (e.target.id === 'st-prof-url') newProfUrl = e.target.value;
     if (e.target.dataset.appVol) api.audioSetApp?.(Number(e.target.dataset.appVol), Number(e.target.value)).catch(() => {});
-    if (e.target.dataset.brightId) api.brightnessSet?.(e.target.dataset.brightId, Number(e.target.value)).catch(() => {});
+    if (e.target.dataset.brightId) {
+      const id = e.target.dataset.brightId;
+      const lbl = root.querySelector(`[data-bright-lbl="${CSS.escape(id)}"]`);
+      if (lbl) lbl.textContent = `${e.target.value}%`;
+      api.brightnessSet?.(id, Number(e.target.value)).catch(() => {});
+    }
   });
   root.addEventListener('change', async e => {
     if (e.target.id === 'st-relay-target') relayTarget = e.target.value;
+    if (e.target.id === 'st-rec-src') recSourceId = e.target.value;
     if (e.target.dataset.appVol) { await api.audioSetApp?.(Number(e.target.dataset.appVol), Number(e.target.value)).catch(() => {}); refreshAudio(true).then(render); }
     if (e.target.dataset.brightId) { await api.brightnessSet?.(e.target.dataset.brightId, Number(e.target.value)).catch(() => {}); refreshAudio(false).then(render); }
   });
@@ -444,6 +469,8 @@
     if (b.dataset.win) { await api.winPin?.(b.dataset.win, b.dataset.wmode, Number(b.dataset.wval)); await refreshWindows(); render(); return; }
     if (b.dataset.wsGo) { await api.workspaceLaunch?.(b.dataset.wsGo); return; }
     if (b.dataset.wsDel) { const r = await api.workspaceDelete?.(b.dataset.wsDel); if (r?.state) ctxState = r.state; render(); return; }
+    if (b.dataset.profGo) { await api.profilesRun?.(b.dataset.profGo); return; }
+    if (b.dataset.profDel) { const r = await api.profilesDel?.(b.dataset.profDel); if (r?.ok) profilesList = r.items || []; render(); return; }
     if (b.dataset.wcmd) { await api.watchdogRun?.(b.dataset.wcmd, b.dataset.wname, b.dataset.wid); relayTab = 'watchdog'; render(); return; }
     if (b.dataset.wdel) { await api.watchdogDelete?.(b.dataset.wdel); await refreshWatchdog(); render(); return; }
 
@@ -453,23 +480,43 @@
     else if (act === 'undo-ctx') { await api.contextUndo?.(); await refreshContext(); render(); }
     else if (act === 'snip') { setMode('rest'); setTimeout(() => api.snipStart?.(), 90); }
     else if (act === 'ruler') { await api.eyedropperStart?.('ruler'); }
+    else if (act === 'rec-mic') { recMicOn = !recMicOn; render(); }
     else if (act === 'rec') {
       if (recorder) {
         try { recorder.stop(); } catch {}
         return;
       }
-      const src = await api.screenSourceGet?.();
-      if (!src?.ok || !src.sourceId) return;
+      let targetSourceId = recSourceId;
+      if (!targetSourceId) {
+        const src = await api.screenSourceGet?.();
+        targetSourceId = src?.sourceId || '';
+      }
+      if (!targetSourceId) return;
       try {
-        recStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: src.sourceId } } });
+        recStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: targetSourceId } } });
+        if (recMicOn) {
+          try {
+            recAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            for (const tr of recAudioStream.getAudioTracks()) recStream.addTrack(tr);
+          } catch {}
+        }
         recChunks = [];
         recStartedAt = Date.now();
-        recorder = new MediaRecorder(recStream, { mimeType: 'video/webm;codecs=vp9' });
+        const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+          .find(m => typeof MediaRecorder?.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)) || '';
+        recorder = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
         recorder.ondataavailable = ev => { if (ev.data?.size) recChunks.push(ev.data); };
+        clearInterval(recTimerHandle);
+        recTimerHandle = setInterval(() => {
+          const btn = root.querySelector('#st-rec-btn');
+          if (btn && recorder) btn.textContent = `${t('studio.stopRecBtn')} (${fmtRecElapsed()})`;
+        }, 1000);
         recorder.onstop = async () => {
+          clearInterval(recTimerHandle); recTimerHandle = null;
           recStream?.getTracks().forEach(tr => tr.stop());
+          recAudioStream?.getTracks().forEach(tr => tr.stop());
           const blob = new Blob(recChunks, { type: 'video/webm' });
-          recorder = null; recStream = null; recChunks = [];
+          recorder = null; recStream = null; recAudioStream = null; recChunks = [];
           const buf = await blob.arrayBuffer();
           const bytes = new Uint8Array(buf);
           let bin = '';
@@ -485,13 +532,21 @@
         window.__lumadockBuddyBurst?.('focus', 'REC', 3000, '#ff3b3b');
         render();
       } catch {
+        clearInterval(recTimerHandle); recTimerHandle = null;
         recorder = null; recStream?.getTracks().forEach(tr => tr.stop()); recStream = null;
+        recAudioStream?.getTracks().forEach(tr => tr.stop()); recAudioStream = null;
       }
     }
     else if (act === 'pin-active') { await api.winPin?.('', 'pin', 1); }
     else if (act === 'caffeine') { await api.caffeineSet?.(!ctxState.caffeine); await refreshContext(); render(); }
     else if (act === 'shield') { await api.shieldSet?.(!ctxState.shield); await refreshContext(); render(); }
     else if (act === 'clear-pins') { await api.pinsClear?.(); pinCount = 0; render(); }
+    else if (act === 'prof-add' && newProfName.trim()) {
+      const r = await api.profilesSave?.({ name: newProfName.trim(), dir: newProfDir.trim(), url: newProfUrl.trim() });
+      newProfName = ''; newProfDir = ''; newProfUrl = '';
+      if (r?.ok) profilesList = r.items || [];
+      render();
+    }
     else if (act === 'ws-add' && newWsName.trim()) {
       const target = newWsTarget.trim();
       const ws = { name: newWsName.trim(), icon: 'WS', urls: /^https?:\/\//i.test(target) ? [target] : [], apps: target && !/^https?:\/\//i.test(target) ? [target] : [] };
@@ -518,23 +573,16 @@
     return baseExpanded(alpha);
   };
 
-  let shown = '';
-  (function position() {
-    const view = typeof currentView !== 'undefined' ? currentView : '';
-    const show = VIEWS.includes(view) && typeof mode !== 'undefined' && mode === 'expanded' && visual.width > 600 && visual.height > 245;
-    const disp = show ? 'block' : 'none';
-    if (root.style.display !== disp) root.style.display = disp;
-    if (show) {
-      window.__lumadockPage.place(root, contentRect());
-      if (shown !== view) {
-        shown = view;
-        if (view === 'mixer') refreshAudio(true).then(render);
-        else if (view === 'studio') Promise.all([refreshContext(), refreshWindows()]).then(render);
-        else if (view === 'relay') Promise.all([refreshTimeline(), refreshWatchdog()]).then(render);
-        else render();
-      }
-    } else shown = '';
-    if (stripState) renderStrip();
-    requestAnimationFrame(position);
-  })();
+  window.__lumadockPage.mount({
+    root,
+    views: VIEWS,
+    minHeight: 245,
+    onEnter: view => {
+      if (view === 'mixer') refreshAudio(true).then(render);
+      else if (view === 'studio') Promise.all([refreshContext(), refreshWindows(), refreshSources(), refreshProfiles()]).then(render);
+      else if (view === 'relay') Promise.all([refreshTimeline(), refreshWatchdog()]).then(render);
+      else render();
+    },
+    onTick: () => { if (stripState) renderStrip(); }
+  });
 })();

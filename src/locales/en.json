@@ -1671,6 +1671,11 @@
     "rulerHint": "Drag to measure pixels · Click: Copy · R: Picker",
     "startRecBtn": "Record Screen",
     "stopRecBtn": "Stop Recording",
+    "recMicOn": "Mic On",
+    "recMicOff": "Mic Off",
+    "recSource": "Source",
+    "profilesTitle": "Project Profiles",
+    "profileDirPh": "C:\\project\\dir",
     "recSavedToast": "Screen recording saved",
     "shieldOnToast": "Privacy Shield ON",
     "shieldOffToast": "Privacy Shield OFF"
