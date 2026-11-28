@@ -260,6 +260,7 @@
     githubSummary: force => ipcRenderer.invoke('github:summary', { force: Boolean(force) }),
     githubConfigGet: () => ipcRenderer.invoke('github:config-get'),
     githubConfigSet: payload => ipcRenderer.invoke('github:config-set', payload),
+    githubRunLog: (repo, runId) => ipcRenderer.invoke('github:run-log', { repo, runId }),
     totpList: () => ipcRenderer.invoke('power:totp-list'),
     totpAdd: payload => ipcRenderer.invoke('power:totp-add', payload),
     totpDel: id => ipcRenderer.invoke('power:totp-del', { id }),
