@@ -67,7 +67,8 @@ let mascotWindow = null;
 let pointerTimer = null;
 let mascotInteractive = false;
 let lastLinuxShapeKey = '';
-let lastLinuxPosAt = 0;
+let linuxBox = { width: 320, height: 52 };
+let linuxPosTimer = null;
 
 
 // ============================================================
@@ -4381,6 +4382,7 @@ function ensureMascotVisibleAndTop(_reason = '') {
   if (!mascotWindow || mascotWindow.isDestroyed() || app.isQuitting || captureSuppressRestore) return;
   if (windowPrefs.fullscreenHide && lastFullscreenActive) return;
   try {
+    if (isLinux && _reason.startsWith('blur') && mascotWindow.isVisible() && !mascotWindow.isMinimized()) return;
     if (mascotWindow.isMinimized()) mascotWindow.restore();
     if (!mascotWindow.isVisible()) mascotWindow.showInactive();
     mascotWindow.setAlwaysOnTop(true, 'screen-saver');
@@ -4418,6 +4420,23 @@ function getTargetDisplay() {
   return screen.getPrimaryDisplay();
 }
 
+function scheduleLinuxPosition(x, y, width, height) {
+  clearTimeout(linuxPosTimer);
+  linuxPosTimer = setTimeout(() => {
+    if (!mascotWindow || mascotWindow.isDestroyed() || !mascotWindow.isVisible()) return;
+    positionLinuxWindow({
+      title: MASCOT_WINDOW_TITLE,
+      pid: process.pid,
+      x,
+      y,
+      width,
+      height,
+      alwaysOnTop: true,
+      sticky: true
+    }).catch(() => {});
+  }, 16);
+}
+
 function positionMascot() {
   if (
     !mascotWindow ||
@@ -4428,6 +4447,8 @@ function positionMascot() {
 
 
   const display = getTargetDisplay();
+  const boxW = isLinux ? linuxBox.width : PANEL_WIDTH;
+  const boxH = isLinux ? linuxBox.height : PANEL_HEIGHT;
 
 
   const x =
@@ -4435,7 +4456,7 @@ function positionMascot() {
       display.bounds.x +
       (
         display.bounds.width -
-        PANEL_WIDTH
+        boxW
       ) /
       2
     );
@@ -4452,20 +4473,7 @@ function positionMascot() {
   );
 
   if (isLinuxWayland && mascotWindow.isVisible()) {
-    const now = Date.now();
-    if (now - lastLinuxPosAt >= 120) {
-      lastLinuxPosAt = now;
-      positionLinuxWindow({
-        title: MASCOT_WINDOW_TITLE,
-        pid: process.pid,
-        x,
-        y,
-        width: PANEL_WIDTH,
-        height: PANEL_HEIGHT,
-        alwaysOnTop: true,
-        sticky: true
-      }).catch(() => {});
-    }
+    scheduleLinuxPosition(x, y, boxW, boxH);
   }
 }
 
@@ -4622,10 +4630,22 @@ function createMascot() {
       title: MASCOT_WINDOW_TITLE,
       icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon-512.png'), // Robo under the island (Alt+Tab, Task Manager)
       width:
-        PANEL_WIDTH,
+        isLinux ? linuxBox.width : PANEL_WIDTH,
 
       height:
-        PANEL_HEIGHT,
+        isLinux ? linuxBox.height : PANEL_HEIGHT,
+
+      minWidth:
+        isLinux ? 40 : undefined,
+
+      minHeight:
+        isLinux ? 20 : undefined,
+
+      maxWidth:
+        isLinux ? PANEL_WIDTH : undefined,
+
+      maxHeight:
+        isLinux ? PANEL_HEIGHT : undefined,
 
       frame:
         false,
@@ -4637,7 +4657,7 @@ function createMascot() {
         '#00000000',
 
       resizable:
-        false,
+        isLinux,
 
       movable:
         false,
@@ -4706,7 +4726,7 @@ function createMascot() {
   );
 
   if (isLinux && typeof mascotWindow.setShape === 'function') {
-    const restRect = { x: Math.round((PANEL_WIDTH - 164) / 2), y: 0, width: 164, height: 44 };
+    const restRect = { x: 0, y: 0, width: linuxBox.width, height: linuxBox.height };
     lastLinuxShapeKey = `${restRect.x},${restRect.y},${restRect.width},${restRect.height}`;
     try { mascotWindow.setShape([restRect]); } catch {}
   }
@@ -5022,13 +5042,15 @@ ipcMain.on(
 ipcMain.on('island:set-shape', (_event, rects) => {
   if (!isLinux || !mascotWindow || mascotWindow.isDestroyed() || typeof mascotWindow.setShape !== 'function') return;
   if (!Array.isArray(rects)) return;
+  const maxW = linuxBox.width;
+  const maxH = linuxBox.height;
   const clean = [];
   for (const r of rects) {
     if (!r || typeof r !== 'object') continue;
-    const x = Math.max(0, Math.min(PANEL_WIDTH - 1, Math.round(Number(r.x) || 0)));
-    const y = Math.max(0, Math.min(PANEL_HEIGHT - 1, Math.round(Number(r.y) || 0)));
-    const width = Math.max(1, Math.min(PANEL_WIDTH - x, Math.round(Number(r.width) || 1)));
-    const height = Math.max(1, Math.min(PANEL_HEIGHT - y, Math.round(Number(r.height) || 1)));
+    const x = Math.max(0, Math.min(maxW - 1, Math.round(Number(r.x) || 0)));
+    const y = Math.max(0, Math.min(maxH - 1, Math.round(Number(r.y) || 0)));
+    const width = Math.max(1, Math.min(maxW - x, Math.round(Number(r.width) || 1)));
+    const height = Math.max(1, Math.min(maxH - y, Math.round(Number(r.height) || 1)));
     clean.push({ x, y, width, height });
     if (clean.length >= 8) break;
   }
@@ -5037,6 +5059,16 @@ ipcMain.on('island:set-shape', (_event, rects) => {
   if (key === lastLinuxShapeKey) return;
   lastLinuxShapeKey = key;
   try { mascotWindow.setShape(clean); } catch {}
+});
+
+ipcMain.on('island:set-box', (_event, box) => {
+  if (!isLinux || !mascotWindow || mascotWindow.isDestroyed()) return;
+  const w = Math.max(80, Math.min(PANEL_WIDTH, Math.round(Number(box?.width) || PANEL_WIDTH)));
+  const h = Math.max(24, Math.min(PANEL_HEIGHT, Math.round(Number(box?.height) || PANEL_HEIGHT)));
+  if (w === linuxBox.width && h === linuxBox.height) return;
+  linuxBox = { width: w, height: h };
+  try { mascotWindow.setSize(w, h, false); } catch {}
+  positionMascot();
 });
 
 
@@ -5162,6 +5194,10 @@ app.on(
   'before-quit',
 
   () => {
+    if (linuxPosTimer) {
+      clearTimeout(linuxPosTimer);
+      linuxPosTimer = null;
+    }
     if (linuxMediaTimer) {
       clearInterval(linuxMediaTimer);
       linuxMediaTimer = null;

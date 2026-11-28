@@ -228,6 +228,8 @@
       ipcRenderer.send('island:set-interactive', interactive),
     setIslandShape: rects =>
       ipcRenderer.send('island:set-shape', rects),
+    setIslandBox: (width, height) =>
+      ipcRenderer.send('island:set-box', { width, height }),
     setIslandState: state =>
       ipcRenderer.send('island:set-state', state),
     setMode: mode =>

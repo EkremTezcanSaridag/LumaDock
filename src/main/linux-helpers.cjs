@@ -669,6 +669,7 @@ async function positionLinuxWindow({ title = '', pid = process.pid, x = 0, y = 0
       const hit = Array.isArray(list) ? list.find(c => c.pid === pid && (!title || c.title === title)) : null;
       if (hit?.address) {
         const batch = [
+          width && height ? `dispatch resizewindowpixel exact ${Math.round(width)} ${Math.round(height)},address:${hit.address}` : '',
           `dispatch movewindowpixel exact ${Math.round(x)} ${Math.round(y)},address:${hit.address}`,
           sticky ? `dispatch pin address:${hit.address}` : ''
         ].filter(Boolean).join(';');
@@ -679,7 +680,8 @@ async function positionLinuxWindow({ title = '', pid = process.pid, x = 0, y = 0
   }
   if (process.env.SWAYSOCK && title) {
     const safeTitle = String(title).replace(/"/g, '\\"');
-    const cmd = `[pid=${Number(pid)} title="^${safeTitle}$"] floating enable, sticky ${sticky ? 'enable' : 'disable'}, move absolute position ${Math.round(x)} px ${Math.round(y)} px`;
+    const sizePart = width && height ? `resize set ${Math.round(width)} px ${Math.round(height)} px, ` : '';
+    const cmd = `[pid=${Number(pid)} title="^${safeTitle}$"] floating enable, sticky ${sticky ? 'enable' : 'disable'}, ${sizePart}move absolute position ${Math.round(x)} px ${Math.round(y)} px`;
     const out = await execOptional('swaymsg', [cmd], 1500);
     if (out) return true;
   }
