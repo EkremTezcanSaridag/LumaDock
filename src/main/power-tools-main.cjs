@@ -274,18 +274,56 @@ function setupPowerTools(electron, deps) {
   });
 
   // ---------- 2. Hardware Brightness, Top Processes & File Locksmith ----------
-  const PROTECTED_PROCS = new Set(['system', 'idle', 'smss', 'csrss', 'wininit', 'services', 'lsass', 'winlogon', 'dwm', 'svchost', 'explorer']);
+  const PROTECTED_PROCS = new Set(['system', 'idle', 'smss', 'csrss', 'wininit', 'services', 'lsass', 'winlogon', 'dwm', 'svchost', 'explorer', 'launchd', 'kernel_task']);
   async function listTopProcesses() {
     if (process.platform === 'win32') {
       const res = await execHwJson('top-procs');
       const list = Array.isArray(res?.processes) ? res.processes : [];
       return { ...res, processes: list, procs: list };
     }
+    if (process.platform === 'darwin') {
+      try {
+        const out = await execFileAsync('ps', ['-axo', 'pid=,rss=,pcpu=,comm='], 4000);
+        const list = out.split(/\r?\n/).map(line => {
+          const m = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.+)$/.exec(line);
+          if (!m) return null;
+          return {
+            pid: Number(m[1]),
+            memMb: Math.round(Number(m[2]) / 1024),
+            cpuSec: Number(m[3]) || 0,
+            name: path.basename(m[4].trim()).slice(0, 40),
+            title: ''
+          };
+        }).filter(Boolean).sort((a, b) => b.memMb - a.memMb).slice(0, 10);
+        return { ok: true, processes: list, procs: list };
+      } catch {
+        return { ok: true, processes: [], procs: [] };
+      }
+    }
     return { ok: true, processes: [], procs: [], unsupported: true };
   }
   async function findFileLocks(target) {
     if (!target) return { ok: true, target: '', locks: [] };
     if (process.platform === 'win32') return execHwJson('file-locks', target);
+    if (process.platform === 'darwin') {
+      try {
+        const out = await execFileAsync('lsof', ['-F', 'pcn', '--', target], 4000);
+        const locks = [];
+        let cur = null;
+        for (const line of out.split(/\r?\n/)) {
+          if (line.startsWith('p')) {
+            if (cur) locks.push(cur);
+            cur = { pid: Number(line.slice(1)), name: 'Process' };
+          } else if (cur && line.startsWith('c')) {
+            cur.name = line.slice(1);
+          }
+        }
+        if (cur) locks.push(cur);
+        return { ok: true, target, locks: locks.slice(0, 20) };
+      } catch {
+        return { ok: true, target, locks: [] };
+      }
+    }
     return { ok: true, target, locks: [], unsupported: true };
   }
   handle('power:brightness-list', async () => {
@@ -528,6 +566,26 @@ function setupPowerTools(electron, deps) {
   // ---------- 7. Universal App / SSH / Project Launcher ----------
   let launcherCache = null, launcherAt = 0;
   function scanStartMenuApps() {
+    if (process.platform === 'darwin') {
+      const dirs = ['/Applications', path.join(os.homedir(), 'Applications')];
+      const items = [];
+      const seen = new Set();
+      for (const dir of dirs) {
+        if (!dir || !fs.existsSync(dir)) continue;
+        try {
+          for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (/\.app$/i.test(e.name)) {
+              const name = e.name.replace(/\.app$/i, '');
+              if (!seen.has(name.toLowerCase())) {
+                seen.add(name.toLowerCase());
+                items.push({ id: 'app-' + items.length, kind: 'app', name, target: path.join(dir, e.name), sub: 'App' });
+              }
+            }
+          }
+        } catch {}
+      }
+      return items.slice(0, 80);
+    }
     if (process.platform !== 'win32') return [];
     const dirs = [
       path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
@@ -604,11 +662,15 @@ function setupPowerTools(electron, deps) {
       return { ok: true };
     }
     if (kind === 'ssh' && /^[a-zA-Z0-9._@-]+$/.test(target)) {
-      execFile('wt.exe', ['new-tab', 'ssh', target], { windowsHide: false }, err => {
-        if (err && process.platform === 'win32') {
-          spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'ssh', target], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
-        }
-      });
+      if (process.platform === 'darwin') {
+        execFile('osascript', ['-e', `tell application "Terminal" to do script "ssh ${target}"`, '-e', 'tell application "Terminal" to activate'], () => {});
+      } else {
+        execFile('wt.exe', ['new-tab', 'ssh', target], { windowsHide: false }, err => {
+          if (err && process.platform === 'win32') {
+            spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'ssh', target], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
+          }
+        });
+      }
       return { ok: true };
     }
     throw new Error('Invalid launcher target.');
