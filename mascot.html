@@ -4258,6 +4258,7 @@ window.lumadock?.onMediaStateChanged?.(data => {
     spotifyState = {
       active: true,
       is_playing: Boolean(data.is_playing),
+      source: String(data.source || ''),
       progress_ms: finalPos,
       duration_ms: Number(data.duration || 0),
       track: {
@@ -5158,8 +5159,8 @@ function computeLinuxTargetBox() {
   if (mode === 'expanded') return { width: 860, height: 320 };
   const hasExtras = Boolean(hit.splitPill || hit.actionStrip);
   if (mode === 'rest' && introFinished && Math.round(visual.width) <= UI.REST_W + 6 && Math.round(visual.height) <= UI.BAR_H + 4) {
-    const restW = Math.min(860, Math.max(148, Math.ceil(Math.max(islandBounds.width, UI.REST_W) + 12) + (hit.splitPill ? 164 : 0)));
-    const restH = hasExtras ? 96 : Math.max(44, Math.ceil(Math.max(islandBounds.height, UI.BAR_H) + 4));
+    const restW = Math.min(860, Math.max(144, Math.ceil(Math.max(islandBounds.width, UI.REST_W) + 8) + (hit.splitPill ? 164 : 0)));
+    const restH = hasExtras ? 96 : Math.max(42, Math.ceil(Math.max(islandBounds.height, UI.BAR_H) + 2));
     return { width: restW, height: restH };
   }
   if (!introFinished || mode === 'intro' || mode === 'compact') {
@@ -5474,6 +5475,12 @@ addEventListener('blur', () => {
   if (window.lumadock?.platform === 'linux' && mode === 'expanded' && !isTyping() && !window.__lumadockDragging?.()) {
     collapseIdle();
   }
+});
+
+addEventListener('contextmenu', e => {
+  if (mode === 'expanded' || !window.lumadock?.hideIslandTemp) return;
+  e.preventDefault();
+  window.lumadock.hideIslandTemp(5000);
 });
 
 

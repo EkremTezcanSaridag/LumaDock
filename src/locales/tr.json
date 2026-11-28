@@ -55,7 +55,9 @@
     "quit": "LumaDock'u Kapat",
     "appDescription": "LumaDock: Windows için Dinamik Ada",
     "settingsDescription": "LumaDock Ayarları: bağlantılar, Robo, gardırop ve fazlası",
-    "bringToFront": "Adayı Öne Getir"
+    "bringToFront": "Adayı Öne Getir",
+    "toggleIsland": "Adayı Gizle / Göster",
+    "hideTemp": "5 sn Gizle (Arkadakini Tut)"
   },
   "status": {
     "working": "Çalışıyor",

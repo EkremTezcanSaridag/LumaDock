@@ -4377,9 +4377,11 @@ const WINDOW_PREFS_FILE = () => path.join(app.getPath('userData'), 'window-prefs
 let windowPrefs = { fullscreenHide: false, displayIndex: -1 };
 let lastFullscreenActive = false;
 let captureSuppressRestore = false;
+let userHiddenIsland = false;
+let hideTempTimer = null;
 
 function ensureMascotVisibleAndTop(_reason = '') {
-  if (!mascotWindow || mascotWindow.isDestroyed() || app.isQuitting || captureSuppressRestore) return;
+  if (!mascotWindow || mascotWindow.isDestroyed() || app.isQuitting || captureSuppressRestore || userHiddenIsland) return;
   if (windowPrefs.fullscreenHide && lastFullscreenActive) return;
   try {
     if (isLinux && _reason.startsWith('blur') && mascotWindow.isVisible() && !mascotWindow.isMinimized()) return;
@@ -4392,6 +4394,32 @@ function ensureMascotVisibleAndTop(_reason = '') {
 }
 
 app.lumadockEnsureVisible = ensureMascotVisibleAndTop;
+app.lumadockIsHidden = () => userHiddenIsland || captureSuppressRestore;
+app.lumadockSetHidden = hidden => {
+  clearTimeout(hideTempTimer);
+  hideTempTimer = null;
+  captureSuppressRestore = false;
+  userHiddenIsland = Boolean(hidden);
+  if (!mascotWindow || mascotWindow.isDestroyed()) return;
+  if (userHiddenIsland) {
+    try { mascotWindow.hide(); } catch {}
+  } else {
+    ensureMascotVisibleAndTop('unhide');
+  }
+};
+app.lumadockHideTemporarily = (ms = 5000) => {
+  const duration = Math.max(1500, Math.min(15000, Number(ms) || 5000));
+  clearTimeout(hideTempTimer);
+  captureSuppressRestore = true;
+  if (mascotWindow && !mascotWindow.isDestroyed()) {
+    try { mascotWindow.hide(); } catch {}
+  }
+  hideTempTimer = setTimeout(() => {
+    hideTempTimer = null;
+    captureSuppressRestore = false;
+    if (!userHiddenIsland && !app.isQuitting) ensureMascotVisibleAndTop('temp-hide-restore');
+  }, duration);
+};
 app.on('lumadock-temp-hide', hide => {
   captureSuppressRestore = Boolean(hide);
   if (!mascotWindow || mascotWindow.isDestroyed()) return;
@@ -5071,6 +5099,10 @@ ipcMain.on('island:set-box', (_event, box) => {
   positionMascot();
 });
 
+ipcMain.on('island:hide-temp', (_event, ms) => {
+  app.lumadockHideTemporarily?.(ms);
+});
+
 
 ipcMain.on(
   'window:close',
@@ -5166,7 +5198,7 @@ app.whenReady().then(
     powerMonitor?.on?.('unlock-screen', () => setTimeout(() => ensureMascotVisibleAndTop('unlock'), 500));
 
     const visWatch = setInterval(() => {
-      if (!mascotWindow || mascotWindow.isDestroyed() || app.isQuitting || captureSuppressRestore) return;
+      if (!mascotWindow || mascotWindow.isDestroyed() || app.isQuitting || captureSuppressRestore || userHiddenIsland) return;
       if (windowPrefs.fullscreenHide && lastFullscreenActive) return;
       if (!mascotWindow.isVisible() || mascotWindow.isMinimized() || !mascotWindow.isAlwaysOnTop()) {
         ensureMascotVisibleAndTop('watchdog');

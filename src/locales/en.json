@@ -55,7 +55,9 @@
     "quit": "Quit LumaDock",
     "appDescription": "LumaDock: Dynamic Island for Windows",
     "settingsDescription": "LumaDock Settings: connections, Robo, wardrobe and more",
-    "bringToFront": "Bring Island to Front"
+    "bringToFront": "Bring Island to Front",
+    "toggleIsland": "Hide / Show Island",
+    "hideTemp": "Hide 5s (Click Behind)"
   },
   "status": {
     "working": "Working",

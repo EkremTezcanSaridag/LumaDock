@@ -691,8 +691,13 @@
   };
   const needsAnswer = () => { const p = top(); return Boolean(p && (p.permission || p.state === 'question')); };
   // Never drop into tiny pill while music is playing or active downloads run
+  const isBrowserBgMedia = () => {
+    if (window.lumadock?.platform !== 'linux') return false;
+    const src = String(spotifyState?.source || '').toLowerCase();
+    return /^(firefox|chromium|chrome|google-chrome|brave|edge|microsoft-edge|vivaldi|opera|zen|librewolf|floorp|waterfox)/.test(src);
+  };
   const hasActiveDl = () => Boolean(window.__lumadockDownloads?.()?.active?.length);
-  const medium = () => music() || Boolean(window.__lumadockFocus?.active()) || Boolean(window.__lumadockCompactMessage?.()) || Boolean(window.__lumadockNextMeeting?.()) || hasActiveDl() || needsAnswer();
+  const medium = () => (music() && !isBrowserBgMedia()) || Boolean(window.__lumadockFocus?.active()) || Boolean(window.__lumadockCompactMessage?.()) || Boolean(window.__lumadockNextMeeting?.()) || hasActiveDl() || needsAnswer();
   window.__lumadockStatus = () => top();
   let holdClosed = false;
   window.__lumadockHoldClosed = () => { holdClosed = true; };

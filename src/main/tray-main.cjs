@@ -17,6 +17,7 @@ function island() {
 
 function openIsland() {
   const win = island(); if (!win) return;
+  app.lumadockSetHidden?.(false);
   if (app.lumadockEnsureVisible) app.lumadockEnsureVisible('tray');
   else {
     if (win.isMinimized()) win.restore();
@@ -81,7 +82,9 @@ function buildMenu() {
     { label: i18n.t('common.appName'), enabled: false },
     { type: 'separator' },
     { label: i18n.t('tray.openIsland'), accelerator: 'CommandOrControl+Alt+1', registerAccelerator: false, click: openIsland },
-    { label: i18n.t('tray.bringToFront'), click: () => app.lumadockEnsureVisible?.('tray-front') },
+    { label: i18n.t('tray.toggleIsland'), click: () => app.lumadockSetHidden?.(!app.lumadockIsHidden?.()) },
+    { label: i18n.t('tray.hideTemp'), click: () => app.lumadockHideTemporarily?.(5000) },
+    { label: i18n.t('tray.bringToFront'), click: () => { app.lumadockSetHidden?.(false); app.lumadockEnsureVisible?.('tray-front'); } },
     { label: i18n.t('tray.settings'), click: () => app.emit('lumadock-open-settings') },
     { label: i18n.t('tray.startWithWindows'), type: 'checkbox', checked: startsWithWindows(), click: item => setStartsWithWindows(item.checked) },
     { type: 'separator' },

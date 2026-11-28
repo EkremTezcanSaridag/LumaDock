@@ -199,8 +199,8 @@
       async () => {
         if (recovering) return;
 
-        const win = BrowserWindow.getAllWindows()
-          .find(item => !item.isDestroyed());
+        const allWins = BrowserWindow.getAllWindows().filter(item => !item.isDestroyed());
+        const win = allWins.find(item => /mascot\.html/.test(item.webContents.getURL())) || allWins[0];
 
         if (!win) {
           log('no-window');
@@ -211,6 +211,20 @@
 
         try {
           log('before-restore', nativeState(win));
+
+          if (win.isVisible() && !win.isMinimized() && !app.lumadockIsHidden?.()) {
+            if (typeof app.lumadockSetHidden === 'function') {
+              app.lumadockSetHidden(true);
+            } else {
+              win.hide();
+            }
+            log('toggled-hide');
+            return;
+          }
+
+          if (typeof app.lumadockSetHidden === 'function') {
+            app.lumadockSetHidden(false);
+          }
 
           if (win.isMinimized()) {
             win.restore();
