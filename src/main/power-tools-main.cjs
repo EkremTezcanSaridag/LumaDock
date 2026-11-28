@@ -11,6 +11,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { generateQrDataUrl } = require('../shared/qr.cjs');
+const { explainCron, nextCronRuns, testRegex, encryptVaultBackup, decryptVaultBackup } = require('../shared/dev-kit.cjs');
 
 const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const HW_TOOLS_PS = path.join(__dirname, '..', 'native', 'hardware-tools.ps1');
@@ -271,6 +272,75 @@ function setupPowerTools(electron, deps) {
     const txt = String(payload?.text || '').slice(0, 1200);
     if (!txt.trim()) return { dataUrl: '' };
     return { dataUrl: generateQrDataUrl(txt, { dark: '#0b0e0a', light: '#f4f7f2', margin: 2 }) };
+  });
+  handle('power:vault-export', async payload => {
+    const passphrase = String(payload?.passphrase || '');
+    if (passphrase.length < 6) throw new Error('Passphrase must be at least 6 characters.');
+    const pick = await dialog.showSaveDialog({
+      title: 'Export Encrypted LumaVault',
+      defaultPath: 'lumadock-backup.lumavault',
+      filters: [{ name: 'LumaVault Encrypted Backup', extensions: ['lumavault'] }]
+    });
+    if (pick.canceled || !pick.filePath) return { cancelled: true };
+    const plain = {
+      exportedAt: new Date().toISOString(),
+      totp: totpList.map(x => ({ issuer: x.issuer, account: x.account, digits: x.digits, period: x.period, algorithm: x.algorithm, secret: decrypt(x.secretEnc) })).filter(x => x.secret),
+      secrets: secretsList.map(s => ({ name: s.name, category: s.category || 'API Key', value: decrypt(s.valueEnc), createdAt: s.createdAt })).filter(s => s.value)
+    };
+    const serialized = encryptVaultBackup(plain, passphrase);
+    await fs.promises.writeFile(pick.filePath, serialized, 'utf8');
+    return { exported: true, count: plain.totp.length + plain.secrets.length, filePath: pick.filePath };
+  });
+  handle('power:vault-import', async payload => {
+    const passphrase = String(payload?.passphrase || '');
+    if (passphrase.length < 6) throw new Error('Passphrase must be at least 6 characters.');
+    const pick = await dialog.showOpenDialog({
+      title: 'Import Encrypted LumaVault',
+      properties: ['openFile'],
+      filters: [{ name: 'LumaVault Encrypted Backup', extensions: ['lumavault'] }]
+    });
+    if (pick.canceled || !pick.filePaths?.[0]) return { cancelled: true };
+    const raw = await fs.promises.readFile(pick.filePaths[0], 'utf8');
+    const decoded = decryptVaultBackup(raw, passphrase);
+    let totpAdded = 0, secretsAdded = 0;
+    const existingTotp = new Set(totpList.map(x => `${x.issuer}|${x.account}|${decrypt(x.secretEnc)}`));
+    for (const tItem of (Array.isArray(decoded?.totp) ? decoded.totp : []).slice(0, 40)) {
+      const secret = String(tItem?.secret || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+      if (secret.length < 8) continue;
+      const sig = `${tItem.issuer || 'Account'}|${tItem.account || ''}|${secret}`;
+      if (existingTotp.has(sig)) continue;
+      existingTotp.add(sig);
+      totpList.unshift({
+        id: 'otp-' + crypto.randomBytes(4).toString('hex'),
+        issuer: String(tItem.issuer || 'Account').slice(0, 40),
+        account: String(tItem.account || '').slice(0, 60),
+        digits: Number(tItem.digits) || 6,
+        period: Number(tItem.period) || 30,
+        algorithm: String(tItem.algorithm || 'sha1'),
+        secretEnc: encrypt(secret)
+      });
+      totpAdded++;
+    }
+    const existingSec = new Set(secretsList.map(s => `${s.name}|${s.category}`));
+    for (const sItem of (Array.isArray(decoded?.secrets) ? decoded.secrets : []).slice(0, 60)) {
+      const name = String(sItem?.name || '').trim().slice(0, 48);
+      const value = String(sItem?.value || '').slice(0, 12000);
+      const category = String(sItem?.category || 'API Key').slice(0, 20);
+      if (!name || !value.trim() || existingSec.has(`${name}|${category}`)) continue;
+      existingSec.add(`${name}|${category}`);
+      secretsList.unshift({
+        id: 'sec-' + crypto.randomBytes(4).toString('hex'),
+        name,
+        category,
+        valueEnc: encrypt(value),
+        createdAt: Number(sItem.createdAt) || Date.now()
+      });
+      secretsAdded++;
+    }
+    totpList = totpList.slice(0, 40);
+    secretsList = secretsList.slice(0, 60);
+    saveSecVault();
+    return { imported: true, totpAdded, secretsAdded, totpItems: renderTotpView(), secretItems: renderSecretsView() };
   });
 
   // ---------- 2. Hardware Brightness, Top Processes & File Locksmith ----------
@@ -674,6 +744,20 @@ function setupPowerTools(electron, deps) {
       return { ok: true };
     }
     throw new Error('Invalid launcher target.');
+  });
+
+  // ---------- 10. DevKit (Cron Explainer & Safe Regex Tester) ----------
+  handle('power:dev-kit', async payload => {
+    const mode = String(payload?.mode || '');
+    if (mode === 'cron') {
+      const ex = explainCron(payload?.expr || '');
+      const nx = nextCronRuns(payload?.expr || '', 5);
+      return { ...ex, runs: nx.runs || [], error: ex.error || nx.error || '' };
+    }
+    if (mode === 'regex') {
+      return testRegex(payload?.pattern || '', payload?.flags || 'g', payload?.sample || '');
+    }
+    throw new Error('Unknown dev-kit mode.');
   });
 
   onAppQuit?.(() => {

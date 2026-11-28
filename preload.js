@@ -270,6 +270,8 @@
     secretAdd: payload => ipcRenderer.invoke('power:secret-add', payload),
     secretDel: id => ipcRenderer.invoke('power:secret-del', { id }),
     secretCopy: id => ipcRenderer.invoke('power:secret-copy', { id }),
+    vaultExport: passphrase => ipcRenderer.invoke('power:vault-export', { passphrase }),
+    vaultImport: passphrase => ipcRenderer.invoke('power:vault-import', { passphrase }),
     passwordGen: opts => ipcRenderer.invoke('power:password-gen', opts || {}),
     qrGenerate: text => ipcRenderer.invoke('power:qr-generate', { text }),
     brightnessList: () => ipcRenderer.invoke('power:brightness-list'),
@@ -295,6 +297,7 @@
     speedTest: () => ipcRenderer.invoke('power:speedtest'),
     launcherIndex: () => ipcRenderer.invoke('power:launcher-index'),
     launcherRun: payload => ipcRenderer.invoke('power:launcher-run', payload),
+    devKitEval: payload => ipcRenderer.invoke('power:dev-kit', payload),
     settingsFrame: url => ipcRenderer.send('settings-app:frame', url), // the settings app's own Robo
     // packs (license-main.cjs): which paid apps are open
     licenseGet: () => ipcRenderer.invoke('license:get'),
