@@ -2074,7 +2074,7 @@
     const spd = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)}M` : b >= 1024 ? `${Math.round(b / 1024)}K` : `${b || 0}B`;
     const gh = window.__lumadockGitHubData?.();
     const tiles = [
-      ['music', 'Spotify / Medya', spotifyState.track ? short(spotifyState.track.name, 22) : (spotifyConnected ? t('home.noMusic') : t('status.notConnected')), 'spotifyApp', window.__lumadockAlbumColour || TILE_TINT.music],
+      ['music', 'Spotify', spotifyState.track ? short(spotifyState.track.name, 22) : (spotifyConnected ? t('home.noMusic') : t('status.notConnected')), 'spotifyApp', window.__lumadockAlbumColour || TILE_TINT.music],
       ['terminal', t('appsDir.aiName'), p ? p.name + ' · ' + (p.detail || stateLabel(p.state)) : 'Claude, Codex, Gemini', 'monitor_claudecode', p ? colourOf(p.state) : TILE_TINT.terminal],
       ['timer', t('appsDir.focusName'), focus?.active() ? `${focus.label()}` : t('appsDir.focusShort'), 'focusApp', TILE_TINT.timer],
       ['tray', t('appsDir.trayName'), tray ? tn('monitor.files', tray) : t('appsDir.trayShort'), 'trayApp', TILE_TINT.tray],

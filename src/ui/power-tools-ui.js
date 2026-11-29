@@ -24,8 +24,8 @@
 #lumadock-power .pw-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:10px;background:rgba(255,255,255,.04)}
 #lumadock-power .pw-row b{font-size:12px;color:#f2f5ef}
 #lumadock-power .pw-row small{color:#8f998d;font-size:10px}
-#lumadock-power .pw-code{font:700 16px/1 Consolas,monospace;letter-spacing:.12em;color:#c6e994}
-#lumadock-power input,#lumadock-power select,#lumadock-power textarea{border:1px solid rgba(255,255,255,.11);border-radius:9px;background:#0b0e0b;color:#fff;padding:5px 8px;font:11.5px "Segoe UI",sans-serif;outline:none;user-select:text}
+#lumadock-power .pw-code{font:700 16px/1 Consolas,monospace;letter-spacing:.1em;color:#c6e994;white-space:nowrap;flex-shrink:0}
+#lumadock-power input,#lumadock-power select,#lumadock-power textarea{min-width:0;border:1px solid rgba(255,255,255,.11);border-radius:9px;background:#0b0e0b;color:#fff;padding:5px 8px;font:11.5px "Segoe UI",sans-serif;outline:none;user-select:text}
 #lumadock-power textarea{resize:none;font-family:Consolas,monospace;font-size:11px}
 #lumadock-power pre{margin:0;padding:7px 9px;border-radius:10px;background:#0a0d0a;color:#c8d4c0;font:10.5px/1.35 Consolas,monospace;overflow:auto;user-select:text;white-space:pre-wrap;word-break:break-word;flex:1}`;
   document.head.appendChild(style);
@@ -37,11 +37,11 @@
   let devTab = 'http';        // http | webhook | kit
   let totpItems = [], secretItems = [];
   let totpUri = '', totpIssuer = '', totpAcct = '', totpSecret = '';
-  let secName = '', secCat = 'API Key', secVal = '';
+  let secName = '', secCat = 'API Key', secVal = '', vaultPass = '';
   let genLen = 20, genSym = true, genPassphrase = false, genOutput = '';
 
   let httpMethod = 'GET', httpUrl = 'https://httpbin.org/get', httpBody = '', httpRes = null, httpBusy = false;
-  let webhook = { running: false, url: '', events: [] };
+  let webhook = { active: false, running: false, url: '', logs: [], events: [] };
   let kitMode = 'jwt', kitInA = '', kitInB = '', kitOut = '';
 
   const refreshTotp = () => api.totpList?.().then(r => { if (r?.ok) totpItems = r.items || []; }).catch(() => {});
@@ -50,8 +50,28 @@
 
   api.onWebhookEvent?.(evt => {
     if (!evt) return;
-    webhook.events = [evt, ...(webhook.events || [])].slice(0, 25);
+    if (Array.isArray(evt.logs) || evt.active !== undefined) webhook = evt;
+    else webhook.logs = [evt, ...(webhook.logs || webhook.events || [])].slice(0, 25);
     if (currentView === 'devtools' && devTab === 'webhook') render();
+  });
+
+  api.onSnipQr2fa?.(async res => {
+    const txt = String(res?.qrText || '').trim();
+    if (!txt) { window.__lumadockFlash?.(t('snip.qrNotFound'), 2000); return; }
+    if (/^otpauth:\/\/totp\//i.test(txt)) {
+      const r = await api.totpAdd?.({ uri: txt });
+      if (r?.ok) {
+        totpItems = r.items || [];
+        vaultTab = 'totp';
+        setMode('expanded');
+        setView('vault');
+        render();
+        window.__lumadockFlash?.(t('snip.qrAdded'), 2000);
+        return;
+      }
+    }
+    await api.copyText?.(txt);
+    window.__lumadockFlash?.('QR: ' + txt, 2000);
   });
 
   // Live 1s countdown tick + step refresh when on 2FA tab
@@ -104,6 +124,24 @@
           }
         }
         kitOut = out.join('\n');
+      } else if (kitMode === 'cron') {
+        const r = await api.devKitEval?.({ mode: 'cron', expr: a || '*/15 9-17 * * 1-5' });
+        if (r?.ok) {
+          kitOut = `${r.summary}\n\nNext 5 runs (UTC):\n${(r.runs || []).join('\n')}`;
+        } else {
+          kitOut = r?.error || 'Invalid cron';
+        }
+      } else if (kitMode === 'regex') {
+        const r = await api.devKitEval?.({ mode: 'regex', pattern: a, sample: kitInB });
+        if (r?.ok) {
+          const lines = [`Matches: ${r.count}`];
+          for (const m of (r.matches || []).slice(0, 25)) {
+            lines.push(`@${m.index}: ${JSON.stringify(m.match)}${m.groups?.length ? ` · groups: ${JSON.stringify(m.groups)}` : ''}`);
+          }
+          kitOut = lines.join('\n');
+        } else {
+          kitOut = r?.error || 'Invalid regex';
+        }
       }
     } catch (e) {
       kitOut = String(e?.message || e);
@@ -135,7 +173,7 @@
           </div>
         </div>`).join('') || `<small style="color:#8f998d">${esc(t('powerTools.totpEmpty'))}</small>`;
         body = `<div class="pw-cols">
-          <div class="pw-card"><h4>${esc(t('powerTools.totpCodes'))}</h4>${list}</div>
+          <div class="pw-card"><h4>${esc(t('powerTools.totpCodes'))} <button type="button" class="pw-btn" data-tscan="1">${esc(t('powerTools.scanQr2fa'))}</button></h4>${list}</div>
           <div class="pw-card"><h4>${esc(t('powerTools.totpAdd'))}</h4>
             <input id="pw-t-uri" placeholder="otpauth://totp/..." value="${esc(totpUri)}">
             <small style="color:#8f998d">${esc(t('powerTools.orManual'))}</small>
@@ -151,7 +189,13 @@
           <div style="display:flex;gap:5px"><button type="button" class="pw-btn pri" data-scopy="${esc(s.id)}">${esc(t('common.copy'))}</button><button type="button" class="pw-btn bad" data-sdel="${esc(s.id)}">x</button></div>
         </div>`).join('') || `<small style="color:#8f998d">${esc(t('powerTools.secretsEmpty'))}</small>`;
         body = `<div class="pw-cols">
-          <div class="pw-card"><h4>${esc(t('powerTools.secretsTab'))} (DPAPI · 30s auto-clear)</h4>${sList}</div>
+          <div class="pw-card"><h4>${esc(t('powerTools.secretsTab'))} (DPAPI · 30s auto-clear)</h4>${sList}
+            <div style="display:flex;gap:5px;margin-top:auto;padding-top:6px;border-top:1px solid rgba(255,255,255,.06)">
+              <input id="pw-v-pass" type="password" placeholder="${esc(t('powerTools.vaultPassPh'))}" value="${esc(vaultPass)}" style="flex:1;min-width:90px">
+              <button type="button" class="pw-btn" data-vexport="1">${esc(t('powerTools.vaultExport'))}</button>
+              <button type="button" class="pw-btn pri" data-vimport="1">${esc(t('powerTools.vaultImport'))}</button>
+            </div>
+          </div>
           <div class="pw-card"><h4>${esc(t('common.add'))}</h4>
             <input id="pw-s-name" placeholder="Name (e.g. OPENAI_KEY)" value="${esc(secName)}">
             <input id="pw-s-cat" placeholder="Category (API / SSH / ENV)" value="${esc(secCat)}">
@@ -197,22 +241,26 @@
           </div>
         </div>`;
       } else if (devTab === 'webhook') {
+        const hookOn = Boolean(webhook.active ?? webhook.running);
+        const hookList = webhook.logs || webhook.events || [];
         body = `<div class="pw-card" style="height:calc(100% - 62px)">
           <div class="pw-row">
-            <div><b>${webhook.running ? esc(webhook.url) : esc(t('powerTools.webhookOff'))}</b><small style="display:block">${esc(t('powerTools.webhookSub'))}</small></div>
+            <div><b>${hookOn ? esc(webhook.url) : esc(t('powerTools.webhookOff'))}</b><small style="display:block">${esc(t('powerTools.webhookSub'))}</small></div>
             <div style="display:flex;gap:5px">
-              ${webhook.running ? `<button type="button" class="pw-btn" data-whcopy="1">${esc(t('common.copy'))}</button><button type="button" class="pw-btn bad" data-whstop="1">Stop</button>` : `<button type="button" class="pw-btn pri" data-whstart="1">Start</button>`}
+              ${hookOn ? `<button type="button" class="pw-btn" data-whcopy="1">${esc(t('common.copy'))}</button><button type="button" class="pw-btn bad" data-whstop="1">Stop</button>` : `<button type="button" class="pw-btn pri" data-whstart="1">Start</button>`}
             </div>
           </div>
-          <pre>${(webhook.events || []).map(ev => `[${ev.at}] ${ev.method} ${ev.path}\n${ev.body || ''}`).join('\n---\n') || esc(t('powerTools.webhookEmpty'))}</pre>
+          <pre>${hookList.map(ev => `[${ev.at ? new Date(ev.at).toLocaleTimeString() : ''}] ${esc(ev.method)} ${esc(ev.url || ev.path || '/')}\n${esc(ev.body || '')}`).join('\n---\n') || esc(t('powerTools.webhookEmpty'))}</pre>
         </div>`;
       } else {
-        const modes = [['jwt', 'JWT'], ['json', 'JSON'], ['b64e', 'B64 Enc'], ['b64d', 'B64 Dec'], ['diff', 'Diff'], ['uuid', 'UUID'], ['sha256', 'SHA-256'], ['ts', 'Time']];
+        const modes = [['jwt', 'JWT'], ['json', 'JSON'], ['b64e', 'B64 Enc'], ['b64d', 'B64 Dec'], ['diff', 'Diff'], ['cron', 'Cron'], ['regex', 'Regex'], ['uuid', 'UUID'], ['sha256', 'SHA-256'], ['ts', 'Time']];
+        const phA = kitMode === 'cron' ? '*/15 9-17 * * 1-5' : kitMode === 'regex' ? '/(\\w+)@(\\w+\\.\\w+)/g' : 'Input...';
+        const phB = kitMode === 'regex' ? 'Test text / sample lines...' : 'Compare B...';
         body = `<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">${modes.map(([k, l]) => `<button type="button" class="pw-btn ${kitMode === k ? 'on' : ''}" data-kmode="${k}">${l}</button>`).join('')}<button type="button" class="pw-btn pri" data-kcopy="1" style="margin-left:auto">${esc(t('common.copy'))}</button></div>
           <div class="pw-cols" style="height:calc(100% - 92px)">
             <div class="pw-card">
-              <textarea id="pw-k-a" style="flex:1" placeholder="Input...">${esc(kitInA)}</textarea>
-              ${kitMode === 'diff' ? `<textarea id="pw-k-b" style="flex:1" placeholder="Compare B...">${esc(kitInB)}</textarea>` : ''}
+              <textarea id="pw-k-a" style="flex:1" placeholder="${phA}">${esc(kitInA)}</textarea>
+              ${(kitMode === 'diff' || kitMode === 'regex') ? `<textarea id="pw-k-b" style="flex:1" placeholder="${phB}">${esc(kitInB)}</textarea>` : ''}
             </div>
             <div class="pw-card"><pre>${esc(kitOut || '...')}</pre></div>
           </div>`;
@@ -235,6 +283,7 @@
     if (id === 'pw-s-name') secName = e.target.value;
     if (id === 'pw-s-cat') secCat = e.target.value;
     if (id === 'pw-s-val') secVal = e.target.value;
+    if (id === 'pw-v-pass') vaultPass = e.target.value;
     if (id === 'pw-g-len') { genLen = Number(e.target.value) || 20; render(); }
     if (id === 'pw-h-url') httpUrl = e.target.value;
     if (id === 'pw-h-body') httpBody = e.target.value;
@@ -250,7 +299,27 @@
       vaultTab = b.dataset.vtab;
       if (vaultTab === 'totp') await refreshTotp();
       if (vaultTab === 'secrets') await refreshSecrets();
-      if (vaultTab === 'pwgen' && !genOutput) { const r = await api.passwordGen?.({ length: genLen, symbols: genSym, passphrase: genPassphrase }); if (r?.ok) genOutput = r.value; }
+      if (vaultTab === 'pwgen' && !genOutput) { const r = await api.passwordGen?.({ length: genLen, symbols: genSym, passphrase: genPassphrase }); if (r?.ok) genOutput = r.password || r.value || ''; }
+      render(); return;
+    }
+    if (b.dataset.tscan) { setMode('rest'); setTimeout(() => api.snipStart?.({ autoAction: 'qr-2fa' }), 90); return; }
+    if (b.dataset.vexport) {
+      if (vaultPass.length < 6) { window.__lumadockFlash?.(t('powerTools.vaultPassShort'), 1800); return; }
+      const r = await api.vaultExport?.(vaultPass);
+      vaultPass = '';
+      if (r?.ok && r.exported) window.__lumadockFlash?.(t('powerTools.vaultExported', { count: r.count || 0 }), 2000);
+      else if (r && !r.cancelled) window.__lumadockFlash?.(r.error || 'Export error', 2000);
+      render(); return;
+    }
+    if (b.dataset.vimport) {
+      if (vaultPass.length < 6) { window.__lumadockFlash?.(t('powerTools.vaultPassShort'), 1800); return; }
+      const r = await api.vaultImport?.(vaultPass);
+      vaultPass = '';
+      if (r?.ok && r.imported) {
+        totpItems = r.totpItems || totpItems;
+        secretItems = r.secretItems || secretItems;
+        window.__lumadockFlash?.(t('powerTools.vaultImported', { count: (r.totpAdded || 0) + (r.secretsAdded || 0) }), 2000);
+      } else if (r && !r.cancelled) window.__lumadockFlash?.(r.error || 'Import error', 2000);
       render(); return;
     }
     if (b.dataset.dtab) {
@@ -269,13 +338,14 @@
     if (b.dataset.sadd && secName.trim() && secVal) {
       const r = await api.secretAdd?.({ name: secName.trim(), category: secCat.trim(), value: secVal });
       if (r?.ok) { secretItems = r.items || []; secName = ''; secVal = ''; }
+      else window.__lumadockFlash?.(r?.error || 'Error', 1800);
       render(); return;
     }
     if (b.dataset.scopy) { await api.secretCopy?.(b.dataset.scopy); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); return; }
     if (b.dataset.sdel) { const r = await api.secretDel?.(b.dataset.sdel); if (r?.ok) secretItems = r.items || []; render(); return; }
     if (b.dataset.gsym) { genSym = !genSym; render(); return; }
     if (b.dataset.gpass) { genPassphrase = !genPassphrase; render(); return; }
-    if (b.dataset.ggen) { const r = await api.passwordGen?.({ length: genLen, symbols: genSym, passphrase: genPassphrase }); if (r?.ok) genOutput = r.value; render(); return; }
+    if (b.dataset.ggen) { const r = await api.passwordGen?.({ length: genLen, symbols: genSym, passphrase: genPassphrase }); if (r?.ok) genOutput = r.password || r.value || ''; render(); return; }
     if (b.dataset.gcopy && genOutput) { await api.copyText?.(genOutput); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); return; }
     if (b.dataset.hsend) {
       httpBusy = true; render();
@@ -300,20 +370,13 @@
     return baseExpanded(alpha);
   };
 
-  let shownView = '';
-  (function position() {
-    const view = typeof currentView !== 'undefined' ? currentView : '';
-    const show = VIEWS.includes(view) && typeof mode !== 'undefined' && mode === 'expanded' && visual.width > 600 && visual.height > 245;
-    const disp = show ? 'block' : 'none';
-    if (root.style.display !== disp) root.style.display = disp;
-    if (show) {
-      window.__lumadockPage.place(root, contentRect());
-      if (shownView !== view) {
-        shownView = view;
-        if (view === 'vault') Promise.all([refreshTotp(), refreshSecrets()]).then(render);
-        else render();
-      }
-    } else shownView = '';
-    requestAnimationFrame(position);
-  })();
+  window.__lumadockPage.mount({
+    root,
+    views: VIEWS,
+    minHeight: 245,
+    onEnter: view => {
+      if (view === 'vault') Promise.all([refreshTotp(), refreshSecrets()]).then(render);
+      else render();
+    }
+  });
 })();

@@ -1759,6 +1759,7 @@
     "pwGenTab": "Şifre Üretici",
     "totpCodes": "2FA Kodları",
     "totpAdd": "Yeni 2FA Ekle",
+    "scanQr2fa": "QR Tara",
     "totpEmpty": "Henüz 2FA yok. otpauth:// adresi veya Secret ekleyin.",
     "orManual": "veya manuel servis ve secret girin:",
     "secretsEmpty": "Henüz kayıtlı sır yok.",

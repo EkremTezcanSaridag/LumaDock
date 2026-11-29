@@ -1759,6 +1759,7 @@
     "pwGenTab": "Password Gen",
     "totpCodes": "2FA Codes",
     "totpAdd": "Add Authenticator",
+    "scanQr2fa": "Scan QR",
     "totpEmpty": "No 2FA accounts yet. Paste otpauth:// URI or Secret.",
     "orManual": "or enter issuer & secret manually:",
     "secretsEmpty": "No saved secrets yet.",
