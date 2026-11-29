@@ -41,6 +41,93 @@ function relLuminance([r, g, b]) {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 }
 
+const TAILWIND_PALETTE = [
+  ['black', '#000000'], ['white', '#FFFFFF'],
+  ['slate-400', '#94A3B8'], ['slate-600', '#475569'], ['slate-800', '#1E293B'],
+  ['gray-400', '#9CA3AF'], ['gray-600', '#4B5563'], ['gray-800', '#1F2937'],
+  ['zinc-400', '#A1A1AA'], ['zinc-700', '#3F3F46'], ['zinc-900', '#18181B'],
+  ['red-400', '#F87171'], ['red-500', '#EF4444'], ['red-600', '#DC2626'],
+  ['orange-400', '#FB923C'], ['orange-500', '#F97316'], ['orange-600', '#EA580C'],
+  ['amber-400', '#FBBF24'], ['amber-500', '#F59E0B'], ['yellow-400', '#FACC15'],
+  ['lime-400', '#A3E635'], ['lime-500', '#84CC16'], ['green-400', '#4ADE80'],
+  ['green-500', '#22C55E'], ['green-600', '#16A34A'], ['emerald-400', '#34D399'],
+  ['emerald-500', '#10B981'], ['emerald-600', '#059669'], ['teal-400', '#2DD4BF'],
+  ['cyan-400', '#22D3EE'], ['cyan-500', '#06B6D4'], ['sky-400', '#38BDF8'],
+  ['sky-500', '#0EA5E9'], ['blue-400', '#60A5FA'], ['blue-500', '#3B82F6'],
+  ['blue-600', '#2563EB'], ['indigo-400', '#818CF8'], ['indigo-500', '#6366F1'],
+  ['violet-400', '#A78BFA'], ['violet-500', '#8B5CF6'], ['purple-500', '#A855F7'],
+  ['fuchsia-500', '#D946EF'], ['pink-400', '#F472B6'], ['pink-500', '#EC4899'],
+  ['rose-400', '#FB7185'], ['rose-500', '#F43F5E']
+].map(([name, hex]) => ({ name, hex, rgb: rgbFromHex(hex) }));
+
+/**
+ * Finds the nearest named Tailwind color class for an [r, g, b] triplet.
+ */
+function nearestTailwindColor(rgb) {
+  const [r, g, b] = Array.isArray(rgb) ? rgb : [0, 0, 0];
+  let best = TAILWIND_PALETTE[0];
+  let bestDist = Infinity;
+  for (const c of TAILWIND_PALETTE) {
+    const d = (r - c.rgb[0]) ** 2 + (g - c.rgb[1]) ** 2 + (b - c.rgb[2]) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return { name: best.name, hex: best.hex };
+}
+
+/**
+ * Generates clean TypeScript interface/type definitions from a parsed JSON value.
+ */
+function jsonToTypeScript(parsed, rootName = 'Root') {
+  const cleanName = s => {
+    const base = String(s || 'Item').replace(/[^a-zA-Z0-9_$]/g, ' ')
+      .trim().split(/\s+/).map(w => w ? w[0].toUpperCase() + w.slice(1) : '').join('');
+    return /^[A-Za-z_$]/.test(base) ? base : 'T' + base;
+  };
+  const ifaces = [];
+  const seenNames = new Set();
+
+  function inferType(val, hintName, depth) {
+    if (val === null) return 'null';
+    if (Array.isArray(val)) {
+      if (!val.length) return 'unknown[]';
+      const elemTypes = [];
+      for (const item of val.slice(0, 8)) {
+        const tp = inferType(item, hintName + 'Item', depth + 1);
+        if (!elemTypes.includes(tp)) elemTypes.push(tp);
+      }
+      const inner = elemTypes.length === 1 ? elemTypes[0] : `(${elemTypes.join(' | ')})`;
+      return `${inner}[]`;
+    }
+    if (typeof val === 'object') {
+      if (depth > 5) return 'Record<string, unknown>';
+      const keys = Object.keys(val).slice(0, 32);
+      if (!keys.length) return 'Record<string, unknown>';
+      let name = cleanName(hintName);
+      let idx = 2;
+      while (seenNames.has(name)) { name = `${cleanName(hintName)}${idx++}`; }
+      seenNames.add(name);
+      const lines = keys.map(k => {
+        const safeKey = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k);
+        return `  ${safeKey}: ${inferType(val[k], k, depth + 1)};`;
+      });
+      ifaces.push(`export interface ${name} {\n${lines.join('\n')}\n}`);
+      return name;
+    }
+    return typeof val;
+  }
+
+  const rootType = inferType(parsed, rootName, 0);
+  if (!ifaces.length || (Array.isArray(parsed) && rootType)) {
+    if (!ifaces.some(s => s.startsWith(`export interface ${cleanName(rootName)} `))) {
+      return [...ifaces, `export type ${cleanName(rootName)} = ${rootType};`].join('\n\n');
+    }
+  }
+  return ifaces.reverse().join('\n\n');
+}
+
 function analyzeClipboardContent(rawText, ownerProcess = '') {
   if (isSensitiveOwner(ownerProcess)) {
     return { skip: true, reason: 'password-manager', kind: 'sensitive' };
@@ -104,13 +191,14 @@ function analyzeClipboardContent(rawText, ownerProcess = '') {
       const parsed = JSON.parse(text);
       const pretty = JSON.stringify(parsed, null, 2);
       const compact = JSON.stringify(parsed);
+      const tsInterface = jsonToTypeScript(parsed, 'Root');
       const count = Array.isArray(parsed) ? parsed.length : Object.keys(parsed || {}).length;
       return {
         kind: 'json',
         badge: 'JSON',
         preview: Array.isArray(parsed) ? `[${count} items]` : `{${count} keys}`,
-        meta: { count, pretty, compact },
-        actions: ['copy-pretty', 'copy-compact']
+        meta: { count, pretty, compact, tsInterface },
+        actions: ['copy-pretty', 'copy-ts', 'copy-compact']
       };
     } catch {}
   }
@@ -141,12 +229,15 @@ function analyzeClipboardContent(rawText, ownerProcess = '') {
     const lum = relLuminance(rgb);
     const contrastWhite = Number(((1.05) / (lum + 0.05)).toFixed(1));
     const contrastBlack = Number(((lum + 0.05) / 0.05).toFixed(1));
+    const bestContrast = Math.max(contrastWhite, contrastBlack);
+    const wcag = bestContrast >= 7 ? 'AAA' : bestContrast >= 4.5 ? 'AA' : 'Low';
+    const tw = nearestTailwindColor(rgb);
     return {
       kind: 'color',
       badge: hex6,
-      preview: `rgb(${rgb.join(', ')}) · W:${contrastWhite}:1 B:${contrastBlack}:1`,
-      meta: { hex: hex6, rgb: `rgb(${rgb.join(', ')})`, contrastWhite, contrastBlack },
-      actions: ['save-color', 'copy-rgb']
+      preview: `${tw.name} · ${wcag} (${bestContrast}:1)`,
+      meta: { hex: hex6, rgb: `rgb(${rgb.join(', ')})`, contrastWhite, contrastBlack, wcag, tailwind: tw.name },
+      actions: ['save-color', 'copy-tailwind', 'copy-rgb']
     };
   }
 
@@ -200,5 +291,7 @@ function analyzeClipboardContent(rawText, ownerProcess = '') {
 module.exports = {
   analyzeClipboardContent,
   isSensitiveOwner,
-  validateIbanMod97
+  validateIbanMod97,
+  jsonToTypeScript,
+  nearestTailwindColor
 };

@@ -301,6 +301,39 @@ const compareVersions = (a, b) => {
 };
 const isAllowedExternalUrl = url => /^https:\/\/(github\.com\/(WhoIsMrSentry\/LumaDock|lumadock\/lumadock)|lumadock\.app)(\/|$)/.test(String(url || ''));
 
+async function verifyInstallerChecksum({ buf, installerAsset, assets = [], fetchText }) {
+  let expectedSha = /^sha256:([a-f0-9]{64})$/i.exec(installerAsset?.digest || '')?.[1] || '';
+  if (!expectedSha) {
+    const escapedName = String(installerAsset?.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const shaAsset = (assets || []).find(a => escapedName && new RegExp(`^${escapedName}\\.sha256`, 'i').test(a.name))
+      || (assets || []).find(a => /\.sha256(\.txt)?$/i.test(a.name) || /SHA256SUMS/i.test(a.name));
+    if (!shaAsset?.url || typeof fetchText !== 'function') {
+      throw new Error(t('settings.checksumUnavailable'));
+    }
+    let txt = '';
+    try {
+      txt = await fetchText(shaAsset.url);
+    } catch {
+      throw new Error(t('settings.checksumUnavailable'));
+    }
+    const lines = String(txt || '').split(/\r?\n/).filter(Boolean);
+    const lineMatch = installerAsset?.name ? lines.find(l => l.includes(installerAsset.name)) : null;
+    if (installerAsset?.name && !lineMatch && lines.length > 1) {
+      throw new Error(t('settings.checksumUnavailable'));
+    }
+    expectedSha = (lineMatch || txt).match(/\b([a-f0-9]{64})\b/i)?.[1] || '';
+  }
+  if (!/^[a-f0-9]{64}$/i.test(expectedSha)) {
+    throw new Error(t('settings.checksumUnavailable'));
+  }
+  const actualBuf = Buffer.from(crypto.createHash('sha256').update(buf).digest('hex').toLowerCase(), 'ascii');
+  const expectedBuf = Buffer.from(expectedSha.toLowerCase(), 'ascii');
+  if (actualBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(actualBuf, expectedBuf)) {
+    throw new Error(t('settings.checksumMismatch'));
+  }
+  return true;
+}
+
 // Auto-Updater: checks latest GitHub release/commit, verifies checksum & downloads installer
 let updateState = { status: 'idle', tag: '', hash: '', progress: 0, error: '' };
 async function checkAndApplyUpdate(silent = false) {
@@ -355,28 +388,17 @@ async function checkAndApplyUpdate(silent = false) {
     if (!resp.ok) throw new Error(t('settings.downloadFailed', { status: resp.status }));
     const buf = Buffer.from(await resp.arrayBuffer());
 
-    // Verify SHA-256 checksum if digest or .sha256 sidecar asset exists
-    let expectedSha = /^sha256:([a-f0-9]{64})$/i.exec(installerAsset.digest || '')?.[1] || '';
-    if (!expectedSha) {
-      const shaAsset = assets.find(a => new RegExp(`^${installerAsset.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.sha256`, 'i').test(a.name))
-        || assets.find(a => /\.sha256(\.txt)?$/i.test(a.name) || /SHA256SUMS/i.test(a.name));
-      if (shaAsset?.url) {
-        try {
-          const sr = await net.fetch(shaAsset.url, { headers: { 'User-Agent': 'LumaDock' } });
-          if (sr.ok) {
-            const txt = await sr.text();
-            const lineMatch = txt.split(/\r?\n/).find(l => l.includes(installerAsset.name));
-            expectedSha = (lineMatch || txt).match(/\b([a-f0-9]{64})\b/i)?.[1] || '';
-          }
-        } catch {}
+    // Fail-closed SHA-256 checksum verification via release digest or SHA256SUMS sidecar
+    await verifyInstallerChecksum({
+      buf,
+      installerAsset,
+      assets,
+      fetchText: async url => {
+        const sr = await net.fetch(url, { headers: { 'User-Agent': 'LumaDock' } });
+        if (!sr.ok) throw new Error(`HTTP ${sr.status}`);
+        return sr.text();
       }
-    }
-    if (expectedSha) {
-      const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
-      if (actualSha.toLowerCase() !== expectedSha.toLowerCase()) {
-        throw new Error(t('settings.checksumMismatch'));
-      }
-    }
+    });
 
     fs.writeFileSync(targetFile, buf);
     updateState = { status: 'ready', tag: latestTag, hash: remoteHash, progress: 100, targetFile };
@@ -405,7 +427,7 @@ if (app && ipcMain) {
 // only our own pages (GitHub releases/commits, download, site)
 onIpc('settings-app:open-url', (e, url) => { if (fromApp(e) && isAllowedExternalUrl(url)) shell.openExternal(url); });
 
-module.exports = { open, isAllowedExternalUrl, compareVersions };
+module.exports = { open, isAllowedExternalUrl, compareVersions, verifyInstallerChecksum };
 
 // tests: SETTINGS_DEBUG=<folder> opens the app on Home and Connections and saves pictures (never touches Claude Code or Codex files)
 if (process.env.SETTINGS_DEBUG) app.whenReady().then(() => setTimeout(async () => {

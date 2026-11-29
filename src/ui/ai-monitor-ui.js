@@ -501,7 +501,7 @@
     const pickerUi = p.connected && p.agent === 'claude' ? modelPicker(p) : { button: '', menu: '' }; // the Claude model choice is for Claude Code only
     const head = p.connected
       ? `<div class="tc-page-head"><div class="cc-pill"><i style="--lamp:${lampOf(st)}" class="${busy(p) ? 'am-blink' : ''}"></i>${escape(project || p.name)}${project ? `<span>· ${escape(p.name)}</span>` : ''}</div><div class="ch-head-right">${pickerUi.button}${pill}${jump}</div></div>${pickerUi.menu}`
-      : `<div class="tc-page-head"><div><p class="cc-kicker">${escape(p.name)}</p><p class="tc-page-title">${escape(project || p.name)}</p></div><div class="ch-head-right">${pickerUi.button}${pill}${jump}</div></div>${pickerUi.menu}${picker()}`;
+      : `<div class="tc-page-head"><div><p class="cc-kicker">${escape(p.name)}</p><p class="tc-page-title">${escape(project || p.name)}</p></div><div class="ch-head-right">${pickerUi.button}${pill}${jump}</div></div>${pickerUi.menu}`;
     if (!p.connected) {
       if (p.agent === 'codex' && p.available === false) return head + `<div class="cc-card cc-wide"><p class="cc-big">${escape(t('monitor.codexMissingTitle'))}</p><p class="am-hint">${escape(t('monitor.codexMissingBody'))}</p></div>`;
       const desc = p.agent === 'antigravity'
@@ -2088,7 +2088,7 @@
     const spd = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)}M` : b >= 1024 ? `${Math.round(b / 1024)}K` : `${b || 0}B`;
     const gh = window.__lumadockGitHubData?.();
     const tiles = [
-      ['music', 'Spotify / Medya', spotifyState.track ? short(spotifyState.track.name, 22) : (spotifyConnected ? t('home.noMusic') : t('status.notConnected')), 'spotifyApp', window.__lumadockAlbumColour || TILE_TINT.music],
+      ['music', 'Spotify', spotifyState.track ? short(spotifyState.track.name, 22) : (spotifyConnected ? t('home.noMusic') : t('status.notConnected')), 'spotifyApp', window.__lumadockAlbumColour || TILE_TINT.music],
       ['terminal', t('appsDir.aiName'), p ? p.name + ' · ' + (p.detail || stateLabel(p.state)) : 'Claude, Codex, Antigravity', 'monitor_claudecode', p ? colourOf(p.state) : TILE_TINT.terminal],
       ['timer', t('appsDir.focusName'), focus?.active() ? `${focus.label()}` : t('appsDir.focusShort'), 'focusApp', TILE_TINT.timer],
       ['tray', t('appsDir.trayName'), tray ? tn('monitor.files', tray) : t('appsDir.trayShort'), 'trayApp', TILE_TINT.tray],

@@ -361,11 +361,12 @@
   const baseExpanded = drawExpanded;
   drawExpanded = function (alpha) { if (currentView !== 'focus') return baseExpanded(alpha); drawHeader(alpha); };
   let shown = false;
-  (function position() {
-    const show = currentView === 'focus' && mode === 'expanded' && visual.width > 600 && visual.height > 245;
-    const display = show ? 'block' : 'none'; if (root.style.display !== display) root.style.display = display;
-    if (show) { window.__lumadockPage.place(root, contentRect()); if (!shown) lastKey = ''; render(); }
-    shown = show;
-    requestAnimationFrame(position);
-  })();
+  window.__lumadockPage.mount({
+    root,
+    views: ['focus'],
+    minHeight: 245,
+    onEnter: () => { shown = true; lastKey = ''; render(); },
+    onLeave: () => { shown = false; },
+    onTick: isShown => { if (isShown) render(); }
+  });
 })();

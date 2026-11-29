@@ -9,6 +9,57 @@ Robo; Claude Code, ChatGPT, Claude ve Codex oturumlarını izler, tek tıkla ona
   <a href="README.md">🇬🇧 English Documentation</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/tr/island-home.png" width="840" alt="LumaDock Dynamic Island Ana Ekran">
+</p>
+
+---
+
+## Arayüz Önizlemesi
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <b>Kompakt Ada & Canlı Bölünmüş Durum</b><br><br>
+      <img src="docs/screenshots/tr/island-pill.png" alt="Kompakt Ada Kapsülü">
+    </td>
+    <td width="50%" align="center">
+      <b>Uygulamalar Dizini</b><br><br>
+      <img src="docs/screenshots/tr/island-apps.png" alt="Uygulamalar Dizini">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>GitHub Merkezi, Seriler & Yerel Git</b><br><br>
+      <img src="docs/screenshots/tr/island-github.png" alt="GitHub Merkezi">
+    </td>
+    <td width="50%" align="center">
+      <b>Şifreli 2FA Kasası & QR Tarayıcı</b><br><br>
+      <img src="docs/screenshots/tr/island-vault.png" alt="2FA Kasası">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Pencere Stüdyosu, Kesit & Profiller</b><br><br>
+      <img src="docs/screenshots/tr/island-studio.png" alt="Pencere Stüdyosu">
+    </td>
+    <td width="50%" align="center">
+      <b>Geliştirici Araçları (API, Cron & Regex)</b><br><br>
+      <img src="docs/screenshots/tr/island-devtools.png" alt="Geliştirici Araçları">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Ayarlar & Canlı Siber-Bot Gardırobu</b><br><br>
+      <img src="docs/screenshots/tr/settings-wardrobe.png" alt="Ayarlar Gardırop">
+    </td>
+    <td width="50%" align="center">
+      <b>Yapay Zeka Asistan Bağlantıları</b><br><br>
+      <img src="docs/screenshots/tr/settings-connections.png" alt="Yapay Zeka Bağlantıları">
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Genel Bakış
@@ -24,8 +75,11 @@ LumaDock, Apple'ın popüler "Dynamic Island" (Dinamik Ada) deneyimini Windows 1
 | **Tek Tıkla Komut Onayı** | Claude Code CLI bir komut çalıştırmak istediğinde (`npm install` vb.) doğrudan Dynamic Island üzerinden "Onayla" veya "Reddet" diyebilirsiniz. |
 | **Robo Buddy & "Benim İçin Düzelt"** | Robo maskotunu ekrandaki herhangi bir pencerenin veya hata mesajının üzerine sürükleyin. Robo ekran bağlamını inceler, bağlı AI ile hatayı tespit eder ve onayınızla kodu doğrudan dosyaya yazar. |
 | **Kota Göstergesi** | Anthropic Claude 5 saatlik kullanım kotasını dairesel bir ilerleme halkası olarak canlı takip eder. |
-| **Dahili Masaüstü Araçları** | Spotify müzik kontrolcüsü ve cihaz seçici, Pomodoro odak sayacı, pano (clipboard) geçmişi yöneticisi ve hızlı not defteri. |
-| **Özel Ayarlar Uygulaması** | Canlı maskot önizlemesi, açık/koyu tema seçeneği, özel ses paketleri ve kostüm dolabına sahip bağımsız ayarlar menüsü. |
+| **Dahili Masaüstü Araçları** | Spotify kontrolcüsü ve canlı LRC sözleri, Pomodoro + çoklu sayaçlar & ortam sesleri, akıllı pano (JWT/JSON/TS/Tailwind/QR/OCR), notlar ve To-Do. |
+| **GitHub Merkezi & CI Analizi** | Canlı katkı haritası ve seriler (PAT, `gh` CLI veya herkese açık profil), inceleme bekleyen PR'lar, son yıldızlar, hatalı Actions CI logu -> AI aktarım ve Uptime izleyici. |
+| **2FA Kasası & Dev Araçları** | Çevrimdışı şifreli TOTP (ekrandan QR okuma ve AES-256-GCM `.lumavault` yedekleme), API istemcisi, Webhook dinleyici, Cron/Regex test, Port/Docker/SSH Tünelleri ve Dosya Kilitleri. |
+| **Pencere Stüdyosu, Kesit & Ses** | Çizim/Sansür destekli Ekran Kesiti (Kutu, Ok, Adım `1,2,3`, Bulanıklaştırma, Sabitleme, OCR/AI), Renk Seçici & Cetvel, Mikrofonlu Ekran Kaydedici ve Uygulama Bazlı Ses Mikseri. |
+| **Özel Ayarlar Uygulaması** | Canlı maskot önizlemesi, açık/koyu tema, özel HEX Buddy renkleri, ses paketleri ve SHA-256 doğrulamalı otomatik güncelleyici. |
 
 ---
 
@@ -44,7 +98,11 @@ LumaDock, Apple'ın popüler "Dynamic Island" (Dinamik Ada) deneyimini Windows 1
 ### Kısayollar ve Kontroller
 
 * **`Ctrl + Alt + T`**: Dynamic Island'ı açar / kapatır.
-* **`Ctrl + Alt + 1..6`**: Dahili mini uygulamalara doğrudan geçiş yapar (Müzik, Odak, Pano, Notlar vb.).
+* **`Ctrl + Alt + Space`**: Hızlı Komut Paleti (Uygulamalar, SSH, Projeler, Hesaplama, Döviz & Renkler).
+* **`Ctrl + Alt + 1..8`**: Hızlı uygulama kısayolları (Ana Ekran, Spotify, AI Monitör, Odak, Pano/QR/OCR, Notlar, GitHub, Hava).
+* **`Ctrl + Alt + S`**: Ekran Kesiti (Çizim, Sansürleme, Ekrana Sabitleme, Çerçeveli kopya, OCR veya AI'ya sor).
+* **`Ctrl + Alt + P`**: Aktif pencereyi her zaman üstte sabitler / çözer.
+* **`Ctrl + Alt + H`**: Gizlilik Paylaşım Kalkanını açar / kapatır.
 * **Sistem Tepsisi (Tray)**: Görev çubuğunun sağ altındaki Robo simgesine sağ tıklayarak başlangıçta çalıştırma ayarını yapabilirsiniz.
 * **`CHECK-WINDOWS.cmd`**: Açık olan yapay zeka pencerelerinin Windows UI Otomasyon erişilebilirliğini doğrular.
 
@@ -67,7 +125,7 @@ cd LumaDock
 # Bağımlılıkları yükleyin
 npm ci
 
-# Testleri çalıştırın (26 adet birim ve entegrasyon testi)
+# Testleri çalıştırın (58 adet birim ve entegrasyon testi)
 npm test
 
 # LumaDock'u geliştirici modunda başlatın

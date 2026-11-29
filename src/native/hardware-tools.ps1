@@ -193,11 +193,12 @@ if ($Action -eq 'brightness-list') {
   Write-Output (@{ ok = $true; target = $Target; locks = $locks } | ConvertTo-Json -Depth 3 -Compress)
 } else {
   $procs = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 | ForEach-Object {
+    $cpuVal = if ($null -ne $_.CPU) { [Math]::Round([double]$_.CPU, 1) } else { 0 }
     @{
       pid = $_.Id
       name = $_.ProcessName
       memMb = [int][Math]::Round($_.WorkingSet64 / 1MB)
-      cpuSec = [Math]::Round($_.CPU, 1)
+      cpuSec = $cpuVal
       title = if ($_.MainWindowTitle) { $_.MainWindowTitle.Substring(0, [Math]::Min(50, $_.MainWindowTitle.Length)) } else { '' }
     }
   }

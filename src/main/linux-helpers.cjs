@@ -322,9 +322,10 @@ function parseDesktopEntry(raw, filePath = '') {
 }
 
 function buildAutostartDesktop(execPath, appPath, isPackaged) {
+  const resolvedApp = String(appPath || '').startsWith('/') ? path.posix.resolve(appPath) : path.resolve(appPath);
   const execLine = isPackaged
     ? `"${execPath}"`
-    : `"${execPath}" "${path.resolve(appPath)}"`;
+    : `"${execPath}" "${resolvedApp}"`;
   return [
     '[Desktop Entry]',
     'Type=Application',

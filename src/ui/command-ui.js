@@ -69,7 +69,12 @@
   let launcherItems = [];
 
   let netTab = 'summary';     // summary | network | hud
-  let portsTab = 'ports';     // ports | docker | locks
+  let portsTab = 'ports';     // ports | docker | locks | tunnels
+  let sshTunnels = [], tunHost = '', tunLocalPort = '5432', tunRemote = '127.0.0.1:5432';
+  let pointerBusy = false;
+  root.addEventListener('pointerdown', () => { pointerBusy = true; });
+  window.addEventListener('pointerup', () => { pointerBusy = false; });
+  window.addEventListener('pointercancel', () => { pointerBusy = false; });
   let wxTab = 'weather';      // weather | clocks
   let clockOffsetHours = 0;
   let cityQuickIn = '';
@@ -96,12 +101,13 @@
   const refreshGit = () => api.gitStatus?.().then(r => { if (r?.ok) git = r.git || null; }).catch(() => {});
   const refreshMarket = (force = false) => api.marketGet?.(force).then(r => { if (r?.ok) market = r; }).catch(() => {});
   const refreshColors = () => api.colorsGet?.().then(r => { if (r?.ok) colors = r.colors || []; }).catch(() => {});
-  const refreshProcs = () => api.topProcs?.().then(r => { if (r?.ok) topProcs = r.procs || []; }).catch(() => {});
+  const refreshProcs = () => api.topProcs?.().then(r => { if (r?.ok) topProcs = r.processes || r.procs || []; }).catch(() => {});
   const refreshDocker = () => api.dockerList?.().then(r => { if (r?.ok) dockerList = r.containers || []; }).catch(() => {});
   const refreshLauncher = () => api.launcherIndex?.().then(r => { if (r?.ok) launcherItems = r.items || []; }).catch(() => {});
+  const refreshTunnels = () => api.sshTunnelList?.().then(r => { if (r?.ok) sshTunnels = r.items || []; }).catch(() => {});
 
-  api.onMarketUpdate?.(r => { if (r?.items) { market = r; if (currentView === 'market') render(); } });
-  window.addEventListener('lumadock:stats', () => { if (currentView === 'net' && mode === 'expanded') render(); });
+  api.onMarketUpdate?.(r => { if (r?.items) { market = r; if (currentView === 'market' && !pointerBusy) render(); } });
+  window.addEventListener('lumadock:stats', () => { if (currentView === 'net' && mode === 'expanded' && !pointerBusy) render(); });
 
   setTimeout(() => { refreshColors(); refreshMarket(false); refreshLauncher(); }, 1400);
 
@@ -110,15 +116,15 @@
     const view = typeof currentView !== 'undefined' ? currentView : '';
     const m = typeof mode !== 'undefined' ? mode : 'rest';
     const wList = window.__lumadockActiveWidgetIds?.() || [];
-    if (m !== 'expanded') return;
+    if (m !== 'expanded' || pointerBusy) return;
     if (view === 'net' || (view === 'home' && wList.includes('net'))) {
-      refreshTelemetry().then(() => { if (view === 'net') render(); });
+      refreshTelemetry().then(() => { if (view === 'net' && !pointerBusy) render(); });
       if (view === 'net' && netTab === 'summary' && Date.now() - lastProcsAt > 3000) {
         lastProcsAt = Date.now();
-        refreshProcs().then(render);
+        refreshProcs().then(() => { if (!pointerBusy) render(); });
       }
     }
-    if ((view === 'ports' || view === 'dev') && portsTab === 'ports') refreshPorts().then(render);
+    if ((view === 'ports' || view === 'dev') && portsTab === 'ports') refreshPorts().then(() => { if (!pointerBusy) render(); });
     if (view === 'command' || (view === 'home' && wList.includes('command'))) refreshColors();
     if (view === 'market' || (view === 'home' && wList.includes('market'))) refreshMarket(false);
   }, 1500);
@@ -135,7 +141,7 @@
     { id: 'net', icon: 'NT', name: t('appsDir.sysNetName'), sub: 'CPU / Ping', run: () => setView('net') },
     { id: 'market', icon: 'MK', name: t('appsDir.marketName'), sub: 'FX / Gold', run: () => setView('market') },
     { id: 'weather', icon: 'WX', name: t('appsDir.weatherName'), sub: 'Forecast / TZ', run: () => setView('weather') },
-    { id: 'spotify', icon: 'SP', name: 'Spotify / Medya', sub: t('command.openView'), run: () => setView('spotify') },
+    { id: 'spotify', icon: 'SP', name: 'Spotify', sub: t('command.openView'), run: () => setView('spotify') },
     { id: 'focus', icon: 'FC', name: t('focus.title'), sub: 'Timer / 20-20', run: () => setView('focus') },
     { id: 'clips', icon: 'CB', name: t('appsDir.clipsName'), sub: 'QR / OCR', run: () => setView('clips') },
     { id: 'tray', icon: 'TY', name: t('appsDir.trayName'), sub: t('command.openView'), run: () => setView('tray') },
@@ -209,6 +215,7 @@
 
     const keepFocusId = document.activeElement?.id;
     const keepStart = document.activeElement?.selectionStart;
+    const prevScrolls = [...root.querySelectorAll('.hb-card, .hb-cmds')].map(el => el.scrollTop);
 
     if (view === 'command') {
       const qLower = cmdQuery.trim().toLowerCase();
@@ -236,6 +243,7 @@
         <button type="button" class="hb-btn ${portsTab === 'ports' ? 'on' : ''}" data-ptab="ports">${esc(t('devPage.portsTitle'))} (${ports.length})</button>
         <button type="button" class="hb-btn ${portsTab === 'docker' ? 'on' : ''}" data-ptab="docker">Docker (${dockerList.length})</button>
         <button type="button" class="hb-btn ${portsTab === 'locks' ? 'on' : ''}" data-ptab="locks">${esc(t('powerTools.locksTab'))}</button>
+        <button type="button" class="hb-btn ${portsTab === 'tunnels' ? 'on' : ''}" data-ptab="tunnels">${esc(t('powerTools.tunnelsTab'))} (${sshTunnels.length})</button>
         <button type="button" class="hb-btn" data-refresh-ports="1">${esc(t('common.refresh'))}</button>
       </div>`;
       if (portsTab === 'ports') {
@@ -246,14 +254,34 @@
           <div class="hb-card" style="height:calc(100% - 62px)">${portsHtml}</div>`;
       } else if (portsTab === 'docker') {
         const dHtml = dockerList.length
-          ? dockerList.map(c => `<div class="hb-row"><div style="min-width:0;flex:1"><b>${esc(c.name)}</b> <small>${esc(c.image)} · ${esc(c.status)}</small></div>
+          ? dockerList.map(c => {
+            const isRun = Boolean(c.running || String(c.state || '').toLowerCase() === 'running');
+            return `<div class="hb-row"><div style="min-width:0;flex:1"><b>${esc(c.name)}</b> <small>${esc(c.image)} · ${esc(c.status)}</small></div>
             <div style="display:flex;gap:4px">
-              ${c.running ? `<button type="button" class="hb-btn" data-dact="restart" data-did="${esc(c.id)}">${esc(t('common.restart'))}</button><button type="button" class="hb-btn bad" data-dact="stop" data-did="${esc(c.id)}">Stop</button>` : `<button type="button" class="hb-btn pri" data-dact="start" data-did="${esc(c.id)}">Start</button>`}
+              ${isRun ? `<button type="button" class="hb-btn" data-dact="restart" data-did="${esc(c.id)}">${esc(t('common.restart'))}</button><button type="button" class="hb-btn bad" data-dact="stop" data-did="${esc(c.id)}">Stop</button>` : `<button type="button" class="hb-btn pri" data-dact="start" data-did="${esc(c.id)}">Start</button>`}
               <button type="button" class="hb-btn" data-dlogs="${esc(c.id)}">Logs</button>
-            </div></div>`).join('')
+            </div></div>`;
+          }).join('')
           : `<p style="color:#8f998d;margin:4px 0">${esc(t('powerTools.dockerEmpty'))}</p>`;
         root.innerHTML = `<div class="tc-page-head"><div><p class="tc-page-title">Docker</p><p class="tc-page-sub">${esc(t('powerTools.dockerSub'))}</p></div>${tabs}</div>
           <div class="hb-cols"><div class="hb-card"><h4>Containers</h4>${dHtml}</div><div class="hb-card"><h4>Logs</h4><pre>${esc(dockerLogText || t('powerTools.dockerLogsHint'))}</pre></div></div>`;
+      } else if (portsTab === 'tunnels') {
+        const sshHosts = launcherItems.filter(x => x.kind === 'ssh');
+        const tHtml = sshTunnels.length
+          ? sshTunnels.map(tn => `<div class="hb-row"><div><b>:${tn.localPort} -> ${esc(tn.host)}</b> <small>${esc(tn.remoteHost)}:${tn.remotePort}</small></div>
+            <div style="display:flex;gap:5px"><button type="button" class="hb-btn" data-open-url="http://127.0.0.1:${tn.localPort}">${esc(t('common.open'))}</button><button type="button" class="hb-btn bad" data-tun-stop="${esc(tn.id)}">Stop</button></div></div>`).join('')
+          : `<p style="color:#8f998d;margin:4px 0">${esc(t('powerTools.tunnelsEmpty'))}</p>`;
+        root.innerHTML = `<div class="tc-page-head"><div><p class="tc-page-title">${esc(t('powerTools.tunnelsTab'))}</p><p class="tc-page-sub">${esc(t('powerTools.tunnelsSub'))}</p></div>${tabs}</div>
+          <div class="hb-card" style="height:calc(100% - 62px)">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <input class="hb-in" id="hb-tun-host" list="hb-ssh-dl" style="flex:1;min-width:110px" placeholder="${esc(t('powerTools.tunnelHostPh'))}" value="${esc(tunHost)}">
+              <datalist id="hb-ssh-dl">${sshHosts.map(h => `<option value="${esc(h.target)}">`).join('')}</datalist>
+              <input class="hb-in" id="hb-tun-lp" type="number" style="width:76px" placeholder="5432" value="${esc(tunLocalPort)}">
+              <input class="hb-in" id="hb-tun-rm" style="width:130px" placeholder="127.0.0.1:5432" value="${esc(tunRemote)}">
+              <button type="button" class="hb-btn pri" data-tun-start="1">${esc(t('powerTools.tunnelStart'))}</button>
+            </div>
+            ${tHtml}
+          </div>`;
       } else {
         const lHtml = fileLocks.length
           ? fileLocks.map(pr => `<div class="hb-row"><div><b>${esc(pr.name || 'Process')}</b> <small>PID ${pr.pid}</small></div><button type="button" class="hb-btn bad" data-lock-kill="${pr.pid}">Kill</button></div>`).join('')
@@ -370,6 +398,8 @@
         ).join('')}</div>`;
     }
 
+    const scrollTargets = [...root.querySelectorAll('.hb-card, .hb-cmds')];
+    prevScrolls.forEach((top, i) => { if (scrollTargets[i]) scrollTargets[i].scrollTop = top; });
     if (keepFocusId) {
       const el = root.querySelector('#' + keepFocusId);
       if (el) { el.focus(); try { if (el.setSelectionRange) el.setSelectionRange(keepStart, keepStart); } catch {} }
@@ -381,6 +411,9 @@
     if (e.target.id === 'hb-tr2-in') trSrc = e.target.value;
     if (e.target.id === 'hb-wx-city') cityQuickIn = e.target.value;
     if (e.target.id === 'hb-lock-path') fileLockPath = e.target.value;
+    if (e.target.id === 'hb-tun-host') tunHost = e.target.value;
+    if (e.target.id === 'hb-tun-lp') tunLocalPort = e.target.value;
+    if (e.target.id === 'hb-tun-rm') tunRemote = e.target.value;
     if (e.target.id === 'hb-tz-offset') { clockOffsetHours = Number(e.target.value) || 0; render(); }
     if (e.target.id === 'hb-fx-amt') { fxAmount = e.target.value; render(); }
   });
@@ -409,6 +442,19 @@
       portsTab = b.dataset.ptab;
       if (portsTab === 'ports') await refreshPorts();
       if (portsTab === 'docker') await refreshDocker();
+      if (portsTab === 'tunnels') await refreshTunnels();
+      render(); return;
+    }
+    if (b.dataset.tunStart) {
+      const [rmHost, rmPortRaw] = String(tunRemote || '127.0.0.1:5432').split(':');
+      const r = await api.sshTunnelStart?.({ host: tunHost.trim(), localPort: Number(tunLocalPort), remoteHost: rmHost || '127.0.0.1', remotePort: Number(rmPortRaw || 5432) });
+      if (r?.ok) { sshTunnels = r.items || []; render(); }
+      else window.__lumadockFlash?.(r?.error || 'SSH Tunnel Error', 2000);
+      return;
+    }
+    if (b.dataset.tunStop) {
+      const r = await api.sshTunnelStop?.(b.dataset.tunStop);
+      if (r?.ok) sshTunnels = r.items || [];
       render(); return;
     }
     if (b.dataset.dact && b.dataset.did) { await api.dockerAction?.(b.dataset.did, b.dataset.dact); await refreshDocker(); render(); return; }
@@ -419,7 +465,7 @@
     if (b.dataset.openUrl) { api.openUrl?.(b.dataset.openUrl); return; }
     if (b.dataset.joinUrl) { api.openExternalUrl?.(b.dataset.joinUrl); return; }
     if (b.dataset.killPid) { await api.portKill?.(Number(b.dataset.killPid)).then(r => { if (r?.ok) ports = r.ports || []; render(); }); return; }
-    if (b.dataset.refreshPorts) { if (portsTab === 'docker') await refreshDocker(); else await refreshPorts(); render(); return; }
+    if (b.dataset.refreshPorts) { if (portsTab === 'docker') await refreshDocker(); else if (portsTab === 'tunnels') await refreshTunnels(); else await refreshPorts(); render(); return; }
     if (b.dataset.trLang) { trTarget = b.dataset.trLang; render(); return; }
     if (b.dataset.doTr2 && trSrc.trim()) {
       trBusy = true; render();
@@ -457,25 +503,16 @@
     return baseExpanded(alpha);
   };
 
-  let shownView = '';
-  (function position() {
-    const view = typeof currentView !== 'undefined' ? currentView : '';
-    const show = VIEWS.includes(view) && typeof mode !== 'undefined' && mode === 'expanded' && visual.width > 600 && visual.height > 245;
-    const nextDisp = show ? 'block' : 'none';
-    if (root.style.display !== nextDisp) root.style.display = nextDisp;
-    if (show) {
-      window.__lumadockPage.place(root, contentRect());
-      if (shownView !== view) {
-        shownView = view;
-        if (view === 'command') { refreshColors(); refreshMarket(false); refreshLauncher().then(render); render(); setTimeout(() => root.querySelector('#hb-cmd-in')?.focus(), 80); }
-        else if (view === 'ports' || view === 'dev') { refreshPorts().then(render); }
-        else if (view === 'net') { Promise.all([refreshTelemetry(), refreshProcs()]).then(render); }
-        else if (view === 'market') { refreshMarket(false).then(render); }
-        else render();
-      }
-    } else {
-      shownView = '';
+  window.__lumadockPage.mount({
+    root,
+    views: VIEWS,
+    minHeight: 245,
+    onEnter: view => {
+      if (view === 'command') { refreshColors(); refreshMarket(false); refreshLauncher().then(render); render(); setTimeout(() => root.querySelector('#hb-cmd-in')?.focus(), 80); }
+      else if (view === 'ports' || view === 'dev') { refreshPorts().then(render); }
+      else if (view === 'net') { Promise.all([refreshTelemetry(), refreshProcs()]).then(render); }
+      else if (view === 'market') { refreshMarket(false).then(render); }
+      else render();
     }
-    requestAnimationFrame(position);
-  })();
+  });
 })();

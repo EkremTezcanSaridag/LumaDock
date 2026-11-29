@@ -133,6 +133,39 @@ function summarizeEvent(ev) {
   };
 }
 
+/**
+ * Parses GitHub's public contributions HTML calendar page as a tokenless fallback.
+ */
+function parsePublicContributionsHtml(html) {
+  const src = String(html || '');
+  const tipCounts = new Map();
+  const tipRe = /<tool-tip[^>]*\bfor="([^"]+)"[^>]*>([\s\S]*?)<\/tool-tip>/gi;
+  let tm;
+  while ((tm = tipRe.exec(src))) {
+    const numM = /(\d+)\s+contribution/i.exec(tm[2]);
+    tipCounts.set(tm[1], numM ? Number(numM[1]) : 0);
+  }
+  const fallbackByLevel = [0, 1, 3, 6, 10];
+  const dayMap = new Map();
+  const tdRe = /<td\b([^>]*\bdata-date="\d{4}-\d{2}-\d{2}"[^>]*)>/gi;
+  let dm;
+  while ((dm = tdRe.exec(src))) {
+    const attrs = dm[1];
+    const date = /\bdata-date="(\d{4}-\d{2}-\d{2})"/.exec(attrs)?.[1];
+    const level = Number(/\bdata-level="([0-4])"/.exec(attrs)?.[1] || 0);
+    const id = /\bid="([^"]+)"/.exec(attrs)?.[1] || '';
+    if (!date) continue;
+    const count = id && tipCounts.has(id) ? tipCounts.get(id) : (fallbackByLevel[level] ?? 0);
+    dayMap.set(date, { date, count, level });
+  }
+  const days = [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const weeks = [];
+  for (let i = 0; i < days.length; i += 7) {
+    weeks.push(days.slice(i, i + 7));
+  }
+  return { days, weeks };
+}
+
 function setupGitHub(electron, deps) {
   const { safeStorage, net, BrowserWindow } = electron;
   const { handleBoth, send, readJson, writeJson, resolvedRepoDir } = deps;
@@ -218,15 +251,25 @@ function setupGitHub(electron, deps) {
         const auth = await resolveAuth();
         if (!auth.token && !auth.username) {
           return {
+            ok: false,
+            error: 'no_username',
             connected: false,
             authSource: 'none',
+            username: '',
             profile: null,
             contributions: { totalYear: 0, todayCount: 0, currentStreak: 0, longestStreak: 0, weeks: [] },
+            currentStreak: 0,
+            longestStreak: 0,
+            totalContributions: 0,
+            days: [],
             prs: [],
+            reviewPrs: [],
             issues: [],
             stargazers: [],
             following: [],
-            actions: []
+            followingEvents: [],
+            actions: [],
+            workflowRuns: []
           };
         }
 
@@ -291,6 +334,22 @@ function setupGitHub(electron, deps) {
             profile = { login: u.login, name: u.name || u.login, avatarUrl: u.avatar_url || '', followers: u.followers || 0 };
           }
         }
+        if (!days.length && login) {
+          try {
+            const doFetch = net?.fetch || globalThis.fetch;
+            const htmlRes = await doFetch(`https://github.com/users/${encodeURIComponent(login)}/contributions`, {
+              signal: AbortSignal.timeout(6000),
+              headers: { Accept: 'text/html', 'User-Agent': 'LumaDock' }
+            });
+            if (htmlRes.ok) {
+              const parsedCal = parsePublicContributionsHtml(await htmlRes.text());
+              if (parsedCal.days.length) {
+                days = parsedCal.days;
+                weeks = parsedCal.weeks;
+              }
+            }
+          } catch {}
+        }
         if (login && !reposForMeta.length) {
           const rList = await ghJson(`${GITHUB_API}/users/${encodeURIComponent(login)}/repos?sort=pushed&per_page=8`, { headers });
           if (Array.isArray(rList)) {
@@ -298,13 +357,23 @@ function setupGitHub(electron, deps) {
           }
         }
 
+        let reviewPrs = [];
         if (login) {
-          const [prRes, issRes, evRes] = await Promise.all([
+          const [prRes, revRes, issRes, evRes] = await Promise.all([
             ghJson(`${GITHUB_API}/search/issues?q=${encodeURIComponent(`is:pr is:open involves:${login}`)}&per_page=10`, { headers }),
+            ghJson(`${GITHUB_API}/search/issues?q=${encodeURIComponent(`is:pr is:open review-requested:${login}`)}&per_page=8`, { headers }),
             ghJson(`${GITHUB_API}/search/issues?q=${encodeURIComponent(`is:issue is:open involves:${login}`)}&per_page=10`, { headers }),
             ghJson(`${GITHUB_API}/users/${encodeURIComponent(login)}/received_events?per_page=25`, { headers })
           ]);
           prs = (prRes?.items || []).map(item => ({
+            number: item.number,
+            title: String(item.title || '').slice(0, 90),
+            repo: String(item.repository_url || '').split('/repos/')[1] || '',
+            url: item.html_url,
+            draft: Boolean(item.draft),
+            updatedAt: item.updated_at
+          }));
+          reviewPrs = (revRes?.items || []).map(item => ({
             number: item.number,
             title: String(item.title || '').slice(0, 90),
             repo: String(item.repository_url || '').split('/repos/')[1] || '',
@@ -399,6 +468,7 @@ function setupGitHub(electron, deps) {
           totalContributions: streakInfo.totalYear || 0,
           days: daysWindow,
           prs,
+          reviewPrs,
           issues,
           stargazers,
           following,
@@ -425,7 +495,7 @@ function setupGitHub(electron, deps) {
       hasToken: Boolean(decrypt(cfg.tokenEnc)),
       hasManualToken: Boolean(decrypt(cfg.tokenEnc)),
       hasGhCli: Boolean(ghCliToken),
-      ghCliUser: auth.source === 'gh_cli' ? (auth.username || '') : '',
+      ghCliUser: auth.source === 'gh' ? (auth.username || '') : '',
       authSource: auth.source
     };
   });
@@ -443,7 +513,7 @@ function setupGitHub(electron, deps) {
       hasToken: Boolean(decrypt(cfg.tokenEnc)),
       hasManualToken: Boolean(decrypt(cfg.tokenEnc)),
       hasGhCli: Boolean(ghCliToken),
-      ghCliUser: auth.source === 'gh_cli' ? (auth.username || '') : '',
+      ghCliUser: auth.source === 'gh' ? (auth.username || '') : '',
       authSource: auth.source,
       summary
     };
@@ -454,7 +524,34 @@ function setupGitHub(electron, deps) {
     return { ...summary, summary };
   });
 
+  handleBoth('github:run-log', async payload => {
+    const repo = String(payload?.repo || '').trim();
+    const runId = Number(payload?.runId);
+    if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repo) || !Number.isSafeInteger(runId) || runId <= 0) {
+      throw new Error('Invalid GitHub Actions run reference.');
+    }
+    const auth = await resolveAuth();
+    const headers = auth.token ? { Authorization: `Bearer ${auth.token}` } : {};
+    const jobsRes = await ghJson(`${GITHUB_API}/repos/${repo}/actions/runs/${runId}/jobs?per_page=20`, { headers });
+    const failedJobs = (jobsRes?.jobs || [])
+      .filter(j => ['failure', 'cancelled', 'timed_out'].includes(String(j.conclusion || '')))
+      .map(j => ({
+        name: j.name || 'Job',
+        conclusion: j.conclusion || 'failure',
+        steps: (j.steps || []).filter(s => s.conclusion === 'failure').map(s => s.name)
+      }));
+    const logTail = ghCliToken
+      ? (await execFileText('gh', ['run', 'view', String(runId), '--repo', repo, '--log-failed'], 6000)).slice(-3500)
+      : '';
+    const summaryLines = [
+      `GitHub Actions Failure: ${repo} (Run #${runId})`,
+      ...failedJobs.map(j => `- Job "${j.name}" [${j.conclusion}]${j.steps.length ? `: failed steps -> ${j.steps.join(', ')}` : ''}`),
+      logTail ? `\nFailed Log Tail:\n${logTail}` : ''
+    ].filter(Boolean);
+    return { repo, runId, failedJobs, logTail, summary: summaryLines.join('\n') };
+  });
+
   return { fetchSummary };
 }
 
-module.exports = { setupGitHub, computeContributionStreaks, summarizeEvent };
+module.exports = { setupGitHub, computeContributionStreaks, summarizeEvent, parsePublicContributionsHtml };

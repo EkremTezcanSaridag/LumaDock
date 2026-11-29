@@ -9,6 +9,57 @@ Robo monitors Claude Code, ChatGPT, Claude, and Codex, requests one-click permis
   <a href="README.tr.md">🇹🇷 Türkçe Dokümantasyon</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/island-home.png" width="840" alt="LumaDock Dynamic Island Dashboard">
+</p>
+
+---
+
+## Interface Preview
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <b>Compact Floating Pill & Split Status</b><br><br>
+      <img src="docs/screenshots/island-pill.png" alt="Compact Pill and Split Badge">
+    </td>
+    <td width="50%" align="center">
+      <b>All Apps Directory</b><br><br>
+      <img src="docs/screenshots/island-apps.png" alt="Apps Directory">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>GitHub Hub, Streaks & Local Git</b><br><br>
+      <img src="docs/screenshots/island-github.png" alt="GitHub Hub">
+    </td>
+    <td width="50%" align="center">
+      <b>Encrypted 2FA Vault & QR Scanner</b><br><br>
+      <img src="docs/screenshots/island-vault.png" alt="2FA Vault">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Window Studio, Snip & Project Profiles</b><br><br>
+      <img src="docs/screenshots/island-studio.png" alt="Window Studio">
+    </td>
+    <td width="50%" align="center">
+      <b>DevTools (API, Webhook, Cron & Regex Kit)</b><br><br>
+      <img src="docs/screenshots/island-devtools.png" alt="DevTools">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Settings & Live Cyber-Bot Wardrobe</b><br><br>
+      <img src="docs/screenshots/settings-wardrobe.png" alt="Settings Wardrobe">
+    </td>
+    <td width="50%" align="center">
+      <b>AI Assistant Connections</b><br><br>
+      <img src="docs/screenshots/settings-connections.png" alt="Settings Connections">
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Overview
@@ -24,8 +75,11 @@ LumaDock brings a responsive, fluid **Dynamic Island** experience to Windows 10 
 | **One-Click Approvals** | Directly approve or deny sensitive CLI tool actions (e.g. `npm install`, shell executions) straight from the island. |
 | **Robo Buddy & Fix-It** | Drag Robo over any window or error message. Robo captures screen context, analyzes issues with your connected AI, and types verified fixes with permission. |
 | **Rate Limit Ring** | Visual ring display for Anthropic Claude 5-hour quota and session usage. |
-| **Integrated Productivity Apps** | Spotify playback controller with device switcher, Pomodoro focus timer, clipboard history manager, and quick notepad. |
-| **Dedicated Settings App** | Standalone settings suite with live mascot preview, light/dark themes, custom sound packs, and outfit customization. |
+| **Integrated Productivity Apps** | Spotify player + LRC lyrics & device switcher, Pomodoro + multi-timers & ambient noise, smart clipboard (JWT/JSON/TS/Tailwind/QR/OCR), quick notes & To-Do. |
+| **GitHub Hub & CI Analyzer** | Live contribution heatmap & streaks (PAT, `gh` CLI, or public profile fallback), review-requested PRs, stargazers, Actions CI logs -> AI relay, and Uptime monitor. |
+| **2FA Vault & Dev Toolkit** | Offline encrypted TOTP (with screen QR scan & AES-256-GCM `.lumavault` backup), secrets vault, HTTP tester, webhook catcher, Cron/Regex kit, Ports/Docker/SSH Tunnels & File Locks. |
+| **Window Studio, Snip & Audio** | Annotatable Screen Snip (Box, Arrow, Step `1,2,3`, Blur redact, Framed, Pin, OCR/AI), Eyedropper & Ruler, Screen/Mic Recorder, Per-App Audio Mixer & Context Autopilot. |
+| **Dedicated Settings App** | Standalone settings suite with live mascot preview, light/dark themes, custom HEX Buddy colors, custom sound packs, and fail-closed auto-updater. |
 
 ---
 
@@ -44,7 +98,11 @@ LumaDock brings a responsive, fluid **Dynamic Island** experience to Windows 10 
 ### Shortcuts & Control
 
 * **`Ctrl + Alt + T`**: Toggle Dynamic Island expand / collapse.
-* **`Ctrl + Alt + 1..6`**: Direct shortcut to mini-apps (Music, Focus, Clipboard, Notes, etc.).
+* **`Ctrl + Alt + Space`**: Quick Command Palette (Apps, SSH hosts, Projects, Math, FX & Swatches).
+* **`Ctrl + Alt + 1..8`**: Direct shortcuts (Home, Spotify, AI Monitor, Focus, Clipboard/QR/OCR, Notes, GitHub, Weather).
+* **`Ctrl + Alt + S`**: Screen Snip overlay (Annotate, Blur redact, Pin on top, Framed copy, OCR or Ask AI).
+* **`Ctrl + Alt + P`**: Pin / Unpin the currently focused window always on top.
+* **`Ctrl + Alt + H`**: Toggle Privacy Share Shield.
 * **System Tray**: Right-click Robo in the taskbar tray for autostart settings and quick access.
 * **`CHECK-WINDOWS.cmd`**: Validates native Windows UI Automation accessibility status for active AI windows.
 
@@ -67,7 +125,7 @@ cd LumaDock
 # Install dependencies
 npm ci
 
-# Run test suite (26 native and mock integration tests)
+# Run test suite (58 native and mock integration tests)
 npm test
 
 # Launch LumaDock in development mode

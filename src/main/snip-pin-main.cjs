@@ -129,6 +129,7 @@ function setupSnipAndPin(electron, deps) {
       }
     });
     snipWin.setAlwaysOnTop(true, 'screen-saver');
+    try { snipWin.setBounds(disp.bounds); } catch {}
     snipWin.loadFile(SNIP_HTML);
     snipWin.webContents.once('did-finish-load', () => {
       if (!snipWin || snipWin.isDestroyed()) return;
@@ -142,7 +143,12 @@ function setupSnipAndPin(electron, deps) {
           framed: i18n.t('snip.framed'),
           copy: i18n.t('common.copy'),
           ocr: 'OCR',
-          ai: 'AI'
+          ai: 'AI',
+          toolRect: i18n.t('snip.toolBox'),
+          toolArrow: i18n.t('snip.toolArrow'),
+          toolStep: '1,2,3',
+          toolBlur: i18n.t('snip.toolBlur'),
+          toolUndo: i18n.t('snip.toolUndo')
         }
       });
     });
@@ -181,6 +187,7 @@ function setupSnipAndPin(electron, deps) {
         }
       });
       eyeWin.setAlwaysOnTop(true, 'screen-saver');
+      try { eyeWin.setBounds(disp.bounds); } catch {}
       eyeWin.loadFile(EYEDROPPER_HTML);
       eyeWin.webContents.once('did-finish-load', () => {
         if (!eyeWin || eyeWin.isDestroyed()) return;
@@ -206,7 +213,15 @@ function setupSnipAndPin(electron, deps) {
   }
   app.lumadockStartEyedropper = startEyedropper;
 
-  ipcMain.handle('eyedropper:complete', async (_e, payload) => {
+  const isSnipSender = e => Boolean(snipWin && !snipWin.isDestroyed() && e?.sender?.id === snipWin.webContents.id);
+  const isEyeSender = e => Boolean(eyeWin && !eyeWin.isDestroyed() && e?.sender?.id === eyeWin.webContents.id);
+  const isPinSender = (e, id) => {
+    const entry = pins.get(String(id || ''));
+    return Boolean(entry && !entry.win.isDestroyed() && e?.sender?.id === entry.win.webContents.id);
+  };
+
+  ipcMain.handle('eyedropper:complete', async (e, payload) => {
+    if (!isEyeSender(e)) return { ok: false, error: 'Unauthorized' };
     const cleanHex = /^#[0-9A-F]{6}$/i.test(String(payload?.hex || '')) ? String(payload.hex).toUpperCase() : '';
     if (!cleanHex) { finishEyedropper({ ok: false, cancelled: true }); return { ok: false }; }
     clipboard.writeText(cleanHex);
@@ -217,8 +232,13 @@ function setupSnipAndPin(electron, deps) {
     send('extras:toast', { text: i18n.t('home.copiedColor', { hex: cleanHex }) });
     return out;
   });
-  ipcMain.handle('eyedropper:cancel', async () => { finishEyedropper({ ok: false, cancelled: true }); return { ok: true }; });
-  ipcMain.handle('eyedropper:ruler-copy', async (_e, payload) => {
+  ipcMain.handle('eyedropper:cancel', async e => {
+    if (!isEyeSender(e)) return { ok: false, error: 'Unauthorized' };
+    finishEyedropper({ ok: false, cancelled: true });
+    return { ok: true };
+  });
+  ipcMain.handle('eyedropper:ruler-copy', async (e, payload) => {
+    if (!isEyeSender(e)) return { ok: false, error: 'Unauthorized' };
     const txt = String(payload?.text || '').slice(0, 80);
     if (txt) {
       clipboard.writeText(txt);
@@ -227,8 +247,13 @@ function setupSnipAndPin(electron, deps) {
     return { ok: true };
   });
 
-  ipcMain.handle('snip:cancel', async () => { closeSnip(); return { ok: true }; });
-  ipcMain.handle('snip:complete', async (_event, payload) => {
+  ipcMain.handle('snip:cancel', async e => {
+    if (!isSnipSender(e)) return { ok: false, error: 'Unauthorized' };
+    closeSnip();
+    return { ok: true };
+  });
+  ipcMain.handle('snip:complete', async (event, payload) => {
+    if (!isSnipSender(event)) return { ok: false, error: 'Unauthorized' };
     if (!snipSnapshot) { closeSnip(); return { ok: false }; }
     const { image, displayBounds } = snipSnapshot;
     const imgSize = image.getSize();
@@ -241,8 +266,13 @@ function setupSnipAndPin(electron, deps) {
       width: Math.max(4, Math.min(imgSize.width, Math.round(rect.width * scaleX))),
       height: Math.max(4, Math.min(imgSize.height, Math.round(rect.height * scaleY)))
     };
-    const cropped = image.crop(cropRect);
-    const pngBuf = cropped.toPNG();
+    let cropped = image.crop(cropRect);
+    let pngBuf = cropped.toPNG();
+    const annotMatch = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(payload?.annotatedDataUrl || ''));
+    if (annotMatch && annotMatch[1].length < 25 * 1024 * 1024) {
+      pngBuf = Buffer.from(annotMatch[1], 'base64');
+      cropped = nativeImage.createFromBuffer(pngBuf);
+    }
     const action = String(payload?.action || 'copy');
     const pinBounds = {
       x: displayBounds.x + rect.x,
@@ -252,6 +282,12 @@ function setupSnipAndPin(electron, deps) {
     };
     closeSnip();
 
+    if (action === 'qr-2fa') {
+      const qrText = String(payload?.qrText || '').trim().slice(0, 16000);
+      send('extras:snip-qr-2fa', { qrText });
+      if (!qrText) send('extras:toast', { text: i18n.t('snip.qrNotFound') });
+      return { ok: true, action, qrText };
+    }
     if (action === 'pin') {
       const id = createPinWindow(pngBuf, pinBounds);
       return { ok: true, action, id };
@@ -300,7 +336,8 @@ function setupSnipAndPin(electron, deps) {
     return { ok: true, action: 'copy' };
   });
 
-  ipcMain.handle('pin:action', async (_event, payload) => {
+  ipcMain.handle('pin:action', async (event, payload) => {
+    if (!isPinSender(event, payload?.id)) return { ok: false, error: 'Unauthorized' };
     const entry = pins.get(String(payload?.id || ''));
     if (!entry || entry.win.isDestroyed()) return { ok: false };
     if (payload.action === 'close') { entry.win.close(); return { ok: true }; }
@@ -354,13 +391,23 @@ function setupSnipAndPin(electron, deps) {
     if (!match) throw new Error('No screen source available.');
     return { sourceId: match.id, width: disp.bounds.width, height: disp.bounds.height };
   });
+  handle('extras:screen-sources-list', async () => {
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 1, height: 1 } });
+    return {
+      sources: sources.slice(0, 16).map(s => ({
+        id: s.id,
+        name: String(s.name || s.id).slice(0, 48),
+        kind: String(s.id || '').startsWith('screen:') ? 'screen' : 'window'
+      }))
+    };
+  });
   handle('extras:recording-save', async payload => {
     const b64 = String(payload?.base64 || '');
     if (!b64 || b64.length > 90 * 1024 * 1024) throw new Error(i18n.t('common.error'));
     const dir = app.getPath('desktop') || app.getPath('videos') || os.homedir();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const outPath = path.join(dir, `LumaDock-Rec-${stamp}.webm`);
-    fs.writeFileSync(outPath, Buffer.from(b64, 'base64'));
+    await fs.promises.writeFile(outPath, Buffer.from(b64, 'base64'));
     send('extras:toast', { text: i18n.t('studio.recSavedToast', { name: path.basename(outPath) }) });
     return { outPath };
   });

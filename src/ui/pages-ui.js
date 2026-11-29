@@ -30,8 +30,19 @@
       el.style.left = `${area.x + PAGE.contentX}px`; el.style.top = `${area.y}px`;
       el.style.width = `${Math.max(100, area.width - PAGE.contentX * 2)}px`; // same margin left and right
       el.style.height = `${area.height}px`; // fixed height, so long pages (Settings) scroll
+    },
+    mount(opts) {
+      if (!opts || !opts.root) return;
+      mountedPanels.push({
+        ...opts,
+        views: Array.isArray(opts.views) ? opts.views : [opts.view].filter(Boolean),
+        minHeight: opts.minHeight || 245,
+        shownView: '',
+        lastRectSig: ''
+      });
     }
   };
+  const mountedPanels = [];
   window.__lumadockPage = PAGE;
 
   const baseHeight = targetHeight;
@@ -40,11 +51,41 @@
 
   // Smooth page changes: canvas pages fade in, DOM pages fade + slide in.
   let lastView = null, changedAt = 0;
-  const ROOTS = ['lumadock-ai-monitor', 'lumadock-settings-v2', 'lumadock-extras', 'lumadock-focus', 'lumadock-tools', 'lumadock-hub', 'lumadock-studio', 'lumadock-github', 'lumadock-power'];
+  const ROOTS = ['lumadock-ai-monitor', 'lumadock-settings-v2', 'lumadock-extras', 'lumadock-focus', 'lumadock-tools', 'lumadock-hub', 'lumadock-studio', 'lumadock-github', 'lumadock-power', 'lumadock-project-v2'];
   (function watch() {
-    if (currentView !== lastView) {
-      lastView = currentView; changedAt = performance.now();
+    const view = typeof currentView !== 'undefined' ? currentView : '';
+    const m = typeof mode !== 'undefined' ? mode : 'rest';
+    if (view !== lastView) {
+      lastView = view; changedAt = performance.now();
       for (const id of ROOTS) { const el = document.getElementById(id); if (el) { el.classList.remove('tc-enter'); void el.offsetWidth; el.classList.add('tc-enter'); } }
+    }
+    const expanded = m === 'expanded';
+    const area = expanded ? contentRect() : null;
+    const w = expanded && typeof visual !== 'undefined' ? visual.width : 0;
+    const h = expanded && typeof visual !== 'undefined' ? visual.height : 0;
+    for (const p of mountedPanels) {
+      const wantShow = expanded && w > 600 && h > p.minHeight && p.views.includes(view)
+        && (!p.shouldShow || p.shouldShow(view, area));
+      const nextDisp = wantShow ? 'block' : 'none';
+      if (p.root.style.display !== nextDisp) p.root.style.display = nextDisp;
+      if (wantShow && area) {
+        const sig = `${Math.round(area.x)},${Math.round(area.y)},${Math.round(area.width)},${Math.round(area.height)}`;
+        if (sig !== p.lastRectSig || p.shownView !== view) {
+          p.lastRectSig = sig;
+          if (p.placeFn) p.placeFn(p.root, area);
+          else PAGE.place(p.root, area);
+        }
+        if (p.shownView !== view) {
+          p.shownView = view;
+          p.onEnter?.(view);
+        }
+      } else if (p.shownView) {
+        const prev = p.shownView;
+        p.shownView = '';
+        p.lastRectSig = '';
+        p.onLeave?.(prev);
+      }
+      p.onTick?.(wantShow, view);
     }
     requestAnimationFrame(watch);
   })();

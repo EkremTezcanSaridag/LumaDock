@@ -242,18 +242,14 @@
     } else text(names.length > 1 ? t('trayApp.processingFiles', { count: names.length }) : t('trayApp.processingFile'), bx, by + 30, 11, '#8f998d', 600);
     ctx.restore();
   }
-  let shownView = null;
-  function position() {
-    const show = VIEWS.includes(currentView) && mode === 'expanded' && visual.width > 600 && visual.height > 245;
-    // While a file is dragged over the island, the whole island is the drop zone (canvas), so the page hides.
-    const display = show && !(currentView === 'tray' && (basket.on || (incoming && performance.now() - basket.caughtAt < INCOMING_MS - 120))) ? 'block' : 'none';
-    if (root.style.display !== display) root.style.display = display; // only write when it changes (runs every frame)
-    if (show) window.__lumadockPage.place(root, contentRect());
-    const now = show ? currentView : null;
-    if (now !== shownView) { shownView = now; if (now !== 'mirror') stopCamera(); if (now === 'tray') loadTray(); else render(); }
-    requestAnimationFrame(position);
-  }
-  requestAnimationFrame(position);
+  window.__lumadockPage.mount({
+    root,
+    views: VIEWS,
+    minHeight: 245,
+    shouldShow: view => !(view === 'tray' && (basket.on || (incoming && performance.now() - basket.caughtAt < INCOMING_MS - 120))),
+    onEnter: view => { if (view !== 'mirror') stopCamera(); if (view === 'tray') loadTray(); else render(); },
+    onLeave: () => { stopCamera(); render(); }
+  });
   canvas.addEventListener('click', event => {
     if (mode !== 'expanded' || !['home', 'apps', 'shortcuts'].includes(currentView)) return;
     for (const [key, view] of [['trayApp', 'tray'], ['mirrorApp', 'mirror'], ['settingsApp', 'settings']]) {
