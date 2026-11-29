@@ -1583,7 +1583,8 @@
     "toolBlur": "Blur",
     "toolUndo": "Undo",
     "qrNotFound": "No QR code detected in selection.",
-    "qrAdded": "2FA account added from QR ✓"
+    "qrAdded": "2FA account added from QR ✓",
+    "qrAddedMigration": "Imported {added} Google Authenticator account(s) ({skipped} duplicates skipped) ✓"
   },
   "studio": {
     "mixerTitle": "Per-App Audio Mixer",
@@ -1760,7 +1761,7 @@
     "totpCodes": "2FA Codes",
     "totpAdd": "Add Authenticator",
     "scanQr2fa": "Scan QR",
-    "totpEmpty": "No 2FA accounts yet. Paste otpauth:// URI or Secret.",
+    "totpEmpty": "No 2FA accounts yet. Paste otpauth://, otpauth-migration:// or Secret.",
     "orManual": "or enter issuer & secret manually:",
     "secretsEmpty": "No saved secrets yet.",
     "vaultPassPh": "Backup passphrase (min 6 chars)",

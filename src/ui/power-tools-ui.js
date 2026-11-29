@@ -55,10 +55,17 @@
     if (currentView === 'devtools' && devTab === 'webhook') render();
   });
 
+  function flashTotpAdded(r) {
+    const msg = r?.format === 'migration'
+      ? t('snip.qrAddedMigration', { added: r.added ?? 0, skipped: r.skippedDuplicates ?? 0 })
+      : t('snip.qrAdded');
+    window.__lumadockFlash?.(msg, 2600);
+  }
+
   api.onSnipQr2fa?.(async res => {
     const txt = String(res?.qrText || '').trim();
     if (!txt) { window.__lumadockFlash?.(t('snip.qrNotFound'), 2000); return; }
-    if (/^otpauth:\/\/totp\//i.test(txt)) {
+    if (/^otpauth(?:-migration)?:\/\//i.test(txt)) {
       const r = await api.totpAdd?.({ uri: txt });
       if (r?.ok) {
         totpItems = r.items || [];
@@ -66,9 +73,10 @@
         setMode('expanded');
         setView('vault');
         render();
-        window.__lumadockFlash?.(t('snip.qrAdded'), 2000);
+        flashTotpAdded(r);
         return;
       }
+      if (r?.error) { window.__lumadockFlash?.(r.error, 2600); return; }
     }
     await api.copyText?.(txt);
     window.__lumadockFlash?.('QR: ' + txt, 2000);
@@ -175,7 +183,7 @@
         body = `<div class="pw-cols">
           <div class="pw-card"><h4>${esc(t('powerTools.totpCodes'))} <button type="button" class="pw-btn" data-tscan="1">${esc(t('powerTools.scanQr2fa'))}</button></h4>${list}</div>
           <div class="pw-card"><h4>${esc(t('powerTools.totpAdd'))}</h4>
-            <input id="pw-t-uri" placeholder="otpauth://totp/..." value="${esc(totpUri)}">
+            <input id="pw-t-uri" placeholder="otpauth://totp/... | otpauth-migration://..." value="${esc(totpUri)}">
             <small style="color:#8f998d">${esc(t('powerTools.orManual'))}</small>
             <input id="pw-t-issuer" placeholder="GitHub / AWS" value="${esc(totpIssuer)}">
             <input id="pw-t-acct" placeholder="user@domain.com" value="${esc(totpAcct)}">
@@ -329,8 +337,10 @@
     }
     if (b.dataset.tadd) {
       const r = await api.totpAdd?.({ uri: totpUri.trim(), issuer: totpIssuer.trim(), account: totpAcct.trim(), secret: totpSecret.trim() });
-      if (r?.ok) { totpItems = r.items || []; totpUri = ''; totpIssuer = ''; totpAcct = ''; totpSecret = ''; }
-      else window.__lumadockFlash?.(r?.error || 'Error', 1800);
+      if (r?.ok) {
+        totpItems = r.items || []; totpUri = ''; totpIssuer = ''; totpAcct = ''; totpSecret = '';
+        if (r.format === 'migration') flashTotpAdded(r);
+      } else window.__lumadockFlash?.(r?.error || 'Error', 2200);
       render(); return;
     }
     if (b.dataset.tcopy) { await api.totpCopy?.(b.dataset.tcopy); window.__lumadockFlash?.(t('common.copiedCheck'), 1400); return; }

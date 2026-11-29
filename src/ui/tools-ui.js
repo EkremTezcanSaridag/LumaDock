@@ -107,7 +107,7 @@
         <button type="button" class="tl-tab ${clipsTab === 'ocr' ? 'on' : ''}" data-ctab="ocr">OCR</button>
         ${clips.length ? `<button class="tl-tab" data-clear="1">${esc(t('common.clear'))}</button>` : ''}
       </div>`;
-      const detectedQr = clips.filter(c => c.qrText).map((c, idx) => `<div class="tl-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.qrText)}</span><button type="button" class="tl-pill qr" data-copy-str="${esc(c.qrText)}">${esc(t('common.copy'))}</button></div>`).join('');
+      const detectedQr = clips.filter(c => c.qrText).map((c, idx) => `<div class="tl-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.qrText)}</span>${/^otpauth(?:-migration)?:\/\//i.test(c.qrText) ? `<button type="button" class="tl-pill on" data-qr-2fa="${esc(c.qrText)}">2FA</button>` : ''}<button type="button" class="tl-pill qr" data-copy-str="${esc(c.qrText)}">${esc(t('common.copy'))}</button></div>`).join('');
       const body = clipsTab === 'qr'
         ? `<div class="tl-row"><input id="tl-qr-in" type="text" placeholder="${esc(t('toolsPage.qrGenPh'))}" value="${esc(qrInput)}"><button type="button" class="tl-tab on" data-qr-gen="1">${esc(t('common.generate'))}</button></div>
            <div style="display:flex;gap:12px;align-items:center;padding:8px;border-radius:14px;background:#121512;border:1px solid rgba(255,255,255,.08);min-height:132px">
@@ -268,11 +268,36 @@
       } finally { ocrBusy = -1; render(true); }
       return;
     }
+    const importQr2fa = async val => {
+      const r = await api.totpAdd?.({ uri: val });
+      if (!r?.ok) return r;
+      const msg = r.format === 'migration'
+        ? t('snip.qrAddedMigration', { added: r.added ?? 0, skipped: r.skippedDuplicates ?? 0 })
+        : t('snip.qrAdded');
+      window.__lumadockFlash?.(msg, 2600);
+      setMode('expanded');
+      setView('vault');
+      return r;
+    };
+    const qr2faBtn = e.target.closest('[data-qr-2fa]');
+    if (qr2faBtn) {
+      e.stopPropagation();
+      const val = qr2faBtn.dataset.qr2fa;
+      if (val) {
+        const r = await importQr2fa(val);
+        if (!r?.ok) window.__lumadockFlash?.(r?.error || 'Error', 2200);
+      }
+      return;
+    }
     const qrBtn = e.target.closest('[data-qr]');
     if (qrBtn) {
       e.stopPropagation();
       const val = clips[Number(qrBtn.dataset.qr)]?.qrText;
       if (val) {
+        if (/^otpauth(?:-migration)?:\/\//i.test(val)) {
+          const r = await importQr2fa(val);
+          if (r?.ok) return;
+        }
         if (/^https?:\/\//i.test(val)) api.openUrl?.(val);
         await api.copyText?.(val);
         window.__lumadockFlash?.('QR: ' + val, 2400);

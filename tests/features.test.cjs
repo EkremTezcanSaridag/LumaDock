@@ -1054,9 +1054,136 @@ test('IPC contracts, updater fail-closed checksum, public GitHub calendar parser
   assert.match(snipMain, /isSnipSender/);
   assert.match(snipMain, /isEyeSender/);
   assert.match(snipMain, /isPinSender/);
+  assert.match(snipMain, /\.slice\(0,\s*16000\)/);
   for (const uiFile of ['command-ui.js', 'github-ui.js', 'power-tools-ui.js', 'dock-studio-ui.js', 'tools-ui.js', 'focus-ui.js', 'extras-ui.js']) {
     const src = fs.readFileSync(path.join(ROOT, 'src/ui', uiFile), 'utf8');
     assert.match(src, /window\.__lumadockPage\.mount/, `${uiFile} should use centralized __lumadockPage.mount`);
   }
 });
 
+test('Google Authenticator otpauth-migration parser & batch TOTP import work cleanly', async () => {
+  const {
+    bufferToBase32,
+    generateTotp,
+    parseOtpMigrationUri,
+    setupPowerTools
+  } = require(path.join(ROOT, 'src', 'main', 'power-tools-main.cjs'));
+
+  const encVarint = n => {
+    let v = BigInt(n);
+    const out = [];
+    while (v >= 0x80n) { out.push(Number((v & 0x7fn) | 0x80n)); v >>= 7n; }
+    out.push(Number(v));
+    return Buffer.from(out);
+  };
+  const pbBytes = (field, buf) => Buffer.concat([encVarint((field << 3) | 2), encVarint(buf.length), buf]);
+  const pbStr = (field, s) => pbBytes(field, Buffer.from(s, 'utf8'));
+  const pbVarint = (field, val) => Buffer.concat([encVarint((field << 3) | 0), encVarint(val)]);
+
+  // RFC secret "Hello!" -> JBSWY3DPEHPK3PXP
+  const rfcRaw = Buffer.from('12345678901234567890');
+  assert.equal(bufferToBase32(rfcRaw), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+
+  const secretHello = Buffer.from('Hello!\xDE\xAD\xBE\xEF', 'binary');
+  const p1 = Buffer.concat([
+    pbBytes(1, secretHello),
+    pbStr(2, 'GitHub:WhoIsMrSentry'),
+    pbStr(3, 'GitHub'),
+    pbVarint(4, 1), // SHA1
+    pbVarint(5, 1), // 6 digits
+    pbVarint(6, 2)  // TOTP
+  ]);
+  const p2 = Buffer.concat([
+    pbBytes(1, rfcRaw),
+    pbStr(2, 'alice@gmail.com'),
+    pbStr(3, 'Google'),
+    pbVarint(4, 2), // SHA256
+    pbVarint(5, 2), // 8 digits
+    pbVarint(6, 2)  // TOTP
+  ]);
+  const pHotp = Buffer.concat([
+    pbBytes(1, secretHello),
+    pbStr(2, 'Legacy:HOTP'),
+    pbVarint(6, 1)  // HOTP (skipped)
+  ]);
+
+  const payloadBuf = Buffer.concat([
+    pbBytes(1, p1),
+    pbBytes(1, p2),
+    pbBytes(1, pHotp),
+    pbVarint(2, 1), // version
+    pbVarint(3, 1), // batch_size
+    pbVarint(4, 0)  // batch_index
+  ]);
+
+  const migUri = 'otpauth-migration://offline?data=' + encodeURIComponent(payloadBuf.toString('base64'));
+  const parsed = parseOtpMigrationUri(migUri);
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.skippedHotp, 1);
+  assert.equal(parsed.entries.length, 2);
+  assert.deepEqual(parsed.entries[0], {
+    issuer: 'GitHub',
+    account: 'WhoIsMrSentry',
+    secret: 'JBSWY3DPEHPK3PXP',
+    digits: 6,
+    period: 30,
+    algorithm: 'sha1'
+  });
+  assert.equal(parsed.entries[1].issuer, 'Google');
+  assert.equal(parsed.entries[1].account, 'alice@gmail.com');
+  assert.equal(parsed.entries[1].algorithm, 'sha256');
+  assert.equal(parsed.entries[1].digits, 8);
+
+  // Also accept unpadded base64url formatting
+  const b64UrlUri = 'otpauth-migration://offline?data=' + payloadBuf.toString('base64url');
+  assert.equal(parseOtpMigrationUri(b64UrlUri).entries.length, 2);
+
+  // Reject malformed payloads cleanly
+  assert.throws(() => parseOtpMigrationUri('otpauth-migration://offline'), /Missing migration data/);
+  assert.throws(() => parseOtpMigrationUri('otpauth-migration://offline?data=' + encodeURIComponent(Buffer.from([0x0a, 0xff]).toString('base64'))), /Invalid Google Authenticator/);
+
+  // Live IPC test for batch import + deduplication + HOTP-only rejection
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lumadock-ga-'));
+  try {
+    const handlers = new Map();
+    const store = new Map();
+    setupPowerTools({
+      app: { getPath: () => tmpDir },
+      clipboard: { writeText: () => {}, readText: () => '', clear: () => {} },
+      dialog: {},
+      safeStorage: { isEncryptionAvailable: () => false },
+      shell: {},
+      net: {}
+    }, {
+      handle: (ch, fn) => handlers.set(ch, async p => ({ ok: true, ...(await fn(p)) })),
+      send: () => {},
+      readJson: (k, fb) => (store.has(k) ? store.get(k) : fb),
+      writeJson: (k, v) => store.set(k, v),
+      devTools: { lanIpv4Address: () => '127.0.0.1' },
+      suppressClipHistory: () => {},
+      onAppQuit: () => {}
+    });
+
+    const res1 = await handlers.get('power:totp-add')({ uri: migUri });
+    assert.equal(res1.format, 'migration');
+    assert.equal(res1.added, 2);
+    assert.equal(res1.skippedDuplicates, 0);
+    assert.equal(res1.skippedHotp, 1);
+    assert.equal(res1.items.length, 2);
+    assert.equal(res1.items[0].issuer, 'GitHub');
+    assert.equal(res1.items[1].issuer, 'Google');
+    assert.equal(res1.items[1].code.length, 8);
+    assert.equal(generateTotp(parsed.entries[0].secret).code, res1.items[0].code);
+
+    const res2 = await handlers.get('power:totp-add')({ uri: b64UrlUri });
+    assert.equal(res2.added, 0);
+    assert.equal(res2.skippedDuplicates, 2);
+    assert.equal(res2.items.length, 2);
+
+    const hotpOnlyBuf = pbBytes(1, pHotp);
+    const hotpOnlyUri = 'otpauth-migration://offline?data=' + encodeURIComponent(hotpOnlyBuf.toString('base64'));
+    await assert.rejects(() => handlers.get('power:totp-add')({ uri: hotpOnlyUri }), /HOTP/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

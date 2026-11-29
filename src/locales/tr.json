@@ -1583,7 +1583,8 @@
     "toolBlur": "Bulanık",
     "toolUndo": "Geri Al",
     "qrNotFound": "Seçilen alanda QR kod algılanamadı.",
-    "qrAdded": "QR koddan 2FA hesabı eklendi ✓"
+    "qrAdded": "QR koddan 2FA hesabı eklendi ✓",
+    "qrAddedMigration": "{added} Google Authenticator hesabı aktarıldı ({skipped} tekrar atlandı) ✓"
   },
   "studio": {
     "mixerTitle": "Uygulama Bazlı Ses Mikseri",
@@ -1760,7 +1761,7 @@
     "totpCodes": "2FA Kodları",
     "totpAdd": "Yeni 2FA Ekle",
     "scanQr2fa": "QR Tara",
-    "totpEmpty": "Henüz 2FA yok. otpauth:// adresi veya Secret ekleyin.",
+    "totpEmpty": "Henüz 2FA yok. otpauth://, otpauth-migration:// veya Secret ekleyin.",
     "orManual": "veya manuel servis ve secret girin:",
     "secretsEmpty": "Henüz kayıtlı sır yok.",
     "vaultPassPh": "Yedek şifresi (en az 6 karakter)",
