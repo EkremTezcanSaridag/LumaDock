@@ -286,7 +286,7 @@ function setupSnipAndPin(electron, deps) {
     closeSnip();
 
     if (action === 'qr-2fa') {
-      const qrText = String(payload?.qrText || '').trim().slice(0, 1000);
+      const qrText = String(payload?.qrText || '').trim().slice(0, 16000);
       send('extras:snip-qr-2fa', { qrText });
       if (!qrText) send('extras:toast', { text: i18n.t('snip.qrNotFound') });
       return { ok: true, action, qrText };

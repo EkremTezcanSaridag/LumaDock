@@ -58,14 +58,28 @@ function base32ToBuffer(input) {
   return Buffer.from(bytes);
 }
 
+function bufferToBase32(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input || []);
+  let bits = 0, value = 0, out = '';
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32_ALPHA[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32_ALPHA[(value << (5 - bits)) & 31];
+  return out;
+}
+
 function generateTotp(secretBase32, opts = {}) {
   const key = base32ToBuffer(secretBase32);
   if (!key.length) return { code: '000000', remaining: 30, period: 30 };
   const period = Math.max(10, Math.min(120, Number(opts.period) || 30));
   const digits = Math.max(6, Math.min(8, Number(opts.digits) || 6));
-  const algo = ['sha1', 'sha256', 'sha512'].includes(String(opts.algorithm || 'sha1').toLowerCase())
-    ? String(opts.algorithm || 'sha1').toLowerCase()
-    : 'sha1';
+  const rawAlgo = String(opts.algorithm || 'sha1').toLowerCase();
+  const algo = ['sha1', 'sha256', 'sha512', 'md5'].includes(rawAlgo) ? rawAlgo : 'sha1';
   const nowSec = Math.floor((Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now()) / 1000);
   const counter = Math.floor(nowSec / period);
   const remaining = period - (nowSec % period);
@@ -83,20 +97,27 @@ function generateTotp(secretBase32, opts = {}) {
   return { code, remaining, period };
 }
 
+function splitOtpLabel(labelRaw, explicitIssuer = '') {
+  const raw = String(labelRaw || '');
+  const colon = raw.indexOf(':');
+  const labelIssuer = colon >= 0 ? raw.slice(0, colon).trim() : '';
+  const account = colon >= 0 ? raw.slice(colon + 1).trim() : raw.trim();
+  const issuer = String(explicitIssuer || labelIssuer || 'Account').trim().slice(0, 40);
+  return { issuer, account: account.slice(0, 60) };
+}
+
 function parseOtpAuthUri(uri) {
   const s = String(uri || '').trim();
   if (!/^otpauth:\/\/totp\//i.test(s)) return null;
   try {
     const u = new URL(s);
     const labelRaw = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
-    const colon = labelRaw.indexOf(':');
-    const labelIssuer = colon >= 0 ? labelRaw.slice(0, colon).trim() : '';
-    const account = colon >= 0 ? labelRaw.slice(colon + 1).trim() : labelRaw.trim();
+    const { issuer, account } = splitOtpLabel(labelRaw, u.searchParams.get('issuer'));
     const secret = String(u.searchParams.get('secret') || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
     if (!secret) return null;
     return {
-      issuer: String(u.searchParams.get('issuer') || labelIssuer || 'Account').trim().slice(0, 40),
-      account: account.slice(0, 60),
+      issuer,
+      account,
       secret,
       digits: Number(u.searchParams.get('digits') || 6),
       period: Number(u.searchParams.get('period') || 30),
@@ -105,6 +126,113 @@ function parseOtpAuthUri(uri) {
   } catch {
     return null;
   }
+}
+
+function decodeProtobufVarint(buf, offset) {
+  let value = 0n, shift = 0n, pos = offset;
+  while (pos < buf.length) {
+    const byte = buf[pos++];
+    value |= BigInt(byte & 0x7f) << shift;
+    if ((byte & 0x80) === 0) return { value, next: pos };
+    shift += 7n;
+    if (shift > 70n) throw new Error('Invalid Google Authenticator payload (varint overflow).');
+  }
+  throw new Error('Invalid Google Authenticator payload (truncated varint).');
+}
+
+function decodeProtobufFields(buf) {
+  const fields = [];
+  let pos = 0;
+  while (pos < buf.length) {
+    const tagRes = decodeProtobufVarint(buf, pos);
+    pos = tagRes.next;
+    const tag = Number(tagRes.value);
+    const field = tag >>> 3;
+    const wire = tag & 7;
+    if (!field) throw new Error('Invalid Google Authenticator payload (field 0).');
+    if (wire === 0) {
+      const valRes = decodeProtobufVarint(buf, pos);
+      pos = valRes.next;
+      fields.push({ field, wire, value: valRes.value });
+    } else if (wire === 2) {
+      const lenRes = decodeProtobufVarint(buf, pos);
+      pos = lenRes.next;
+      const len = Number(lenRes.value);
+      if (!Number.isFinite(len) || len < 0 || pos + len > buf.length) {
+        throw new Error('Invalid Google Authenticator payload (truncated field).');
+      }
+      fields.push({ field, wire, value: buf.subarray(pos, pos + len) });
+      pos += len;
+    } else if (wire === 1) {
+      if (pos + 8 > buf.length) throw new Error('Invalid Google Authenticator payload (truncated fixed64).');
+      pos += 8;
+    } else if (wire === 5) {
+      if (pos + 4 > buf.length) throw new Error('Invalid Google Authenticator payload (truncated fixed32).');
+      pos += 4;
+    } else {
+      throw new Error(`Unsupported protobuf wire type (${wire}).`);
+    }
+  }
+  return fields;
+}
+
+const GA_ALGO_MAP = { 0: 'sha1', 1: 'sha1', 2: 'sha256', 3: 'sha512', 4: 'md5' };
+const GA_DIGITS_MAP = { 0: 6, 1: 6, 2: 8, 3: 7 };
+
+function parseOtpMigrationUri(uri) {
+  const s = String(uri || '').replace(/[\r\n]+/g, '').trim();
+  if (!/^otpauth-migration:\/\//i.test(s)) return null;
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    throw new Error('Invalid otpauth-migration URI.');
+  }
+  const rawData = u.searchParams.get('data');
+  if (!rawData) throw new Error('Missing migration data parameter.');
+  const normalizedB64 = rawData.replace(/\s+/g, '+').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalizedB64 + '='.repeat((4 - (normalizedB64.length % 4)) % 4);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(padded)) throw new Error('Invalid Base64 migration payload.');
+  const buf = Buffer.from(padded, 'base64');
+  if (!buf.length || buf.length > 64 * 1024) throw new Error('Invalid migration payload size.');
+
+  const outer = decodeProtobufFields(buf);
+  const entries = [];
+  let version = 0, batchSize = 1, batchIndex = 0, batchId = 0, skippedHotp = 0;
+
+  for (const f of outer) {
+    if (f.field === 1 && f.wire === 2) {
+      if (entries.length >= 200) break;
+      const itemFields = decodeProtobufFields(f.value);
+      let secretBuf = null, name = '', explicitIssuer = '', algorithm = 'sha1', digits = 6, otpType = 0;
+      for (const pf of itemFields) {
+        if (pf.field === 1 && pf.wire === 2) secretBuf = pf.value;
+        else if (pf.field === 2 && pf.wire === 2) name = pf.value.toString('utf8');
+        else if (pf.field === 3 && pf.wire === 2) explicitIssuer = pf.value.toString('utf8');
+        else if (pf.field === 4 && pf.wire === 0) algorithm = GA_ALGO_MAP[Number(pf.value)] || 'sha1';
+        else if (pf.field === 5 && pf.wire === 0) digits = GA_DIGITS_MAP[Number(pf.value)] || 6;
+        else if (pf.field === 6 && pf.wire === 0) otpType = Number(pf.value);
+      }
+      if (otpType === 1) { skippedHotp++; continue; }
+      if (otpType !== 0 && otpType !== 2) continue;
+      const secret = secretBuf?.length ? bufferToBase32(secretBuf) : '';
+      if (!secret || secret.length < 8) continue;
+      const label = splitOtpLabel(name, explicitIssuer || 'Google Authenticator');
+      entries.push({
+        issuer: label.issuer,
+        account: label.account,
+        secret,
+        digits,
+        period: 30,
+        algorithm
+      });
+    } else if (f.field === 2 && f.wire === 0) version = Number(f.value);
+    else if (f.field === 3 && f.wire === 0) batchSize = Number(f.value);
+    else if (f.field === 4 && f.wire === 0) batchIndex = Number(f.value);
+    else if (f.field === 5 && f.wire === 0) batchId = Number(f.value);
+  }
+
+  return { entries, skippedHotp, version, batchSize, batchIndex, batchId };
 }
 
 function generateSecurePassword(opts = {}) {
@@ -218,9 +346,49 @@ function setupPowerTools(electron, deps) {
     return { id: item.id, issuer: item.issuer, account: item.account, code, remaining, period };
   });
 
+  const createTotpEntry = parsed => ({
+    id: 'otp-' + crypto.randomBytes(4).toString('hex'),
+    issuer: parsed.issuer,
+    account: parsed.account,
+    digits: parsed.digits || 6,
+    period: parsed.period || 30,
+    algorithm: parsed.algorithm || 'sha1',
+    secretEnc: encrypt(parsed.secret)
+  });
+
   handle('power:totp-list', async () => ({ items: renderTotpView(), encrypted: Boolean(safeStorage?.isEncryptionAvailable?.()) }));
   handle('power:totp-add', async payload => {
-    let parsed = payload?.uri ? parseOtpAuthUri(payload.uri) : null;
+    const uri = String(payload?.uri || '').trim();
+    if (/^otpauth-migration:\/\//i.test(uri)) {
+      const mig = parseOtpMigrationUri(uri);
+      if (!mig.entries.length) {
+        if (mig.skippedHotp > 0) throw new Error('Google Authenticator export only contains counter-based HOTP accounts; only TOTP is supported.');
+        throw new Error('No TOTP accounts found in Google Authenticator export.');
+      }
+      const existingKeys = new Set(totpList.map(x => `${decrypt(x.secretEnc)}\0${x.issuer}\0${x.account}`));
+      const addedEntries = [];
+      let skippedDuplicates = 0;
+      for (const parsed of mig.entries) {
+        const key = `${parsed.secret}\0${parsed.issuer}\0${parsed.account}`;
+        if (existingKeys.has(key)) { skippedDuplicates++; continue; }
+        existingKeys.add(key);
+        addedEntries.push(createTotpEntry(parsed));
+      }
+      if (addedEntries.length) {
+        totpList = [...addedEntries, ...totpList].slice(0, 120);
+        saveSecVault();
+      }
+      return {
+        items: renderTotpView(),
+        format: 'migration',
+        added: addedEntries.length,
+        total: mig.entries.length,
+        skippedDuplicates,
+        skippedHotp: mig.skippedHotp
+      };
+    }
+
+    let parsed = uri ? parseOtpAuthUri(uri) : null;
     if (!parsed) {
       const secret = String(payload?.secret || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
       if (!secret || secret.length < 8) throw new Error('Invalid Base32 TOTP secret.');
@@ -233,18 +401,10 @@ function setupPowerTools(electron, deps) {
         algorithm: 'sha1'
       };
     }
-    const entry = {
-      id: 'otp-' + crypto.randomBytes(4).toString('hex'),
-      issuer: parsed.issuer,
-      account: parsed.account,
-      digits: parsed.digits || 6,
-      period: parsed.period || 30,
-      algorithm: parsed.algorithm || 'sha1',
-      secretEnc: encrypt(parsed.secret)
-    };
-    totpList = [entry, ...totpList].slice(0, 40);
+    const entry = createTotpEntry(parsed);
+    totpList = [entry, ...totpList].slice(0, 120);
     saveSecVault();
-    return { items: renderTotpView() };
+    return { items: renderTotpView(), format: 'totp', added: 1 };
   });
   handle('power:totp-del', async payload => {
     totpList = totpList.filter(x => x.id !== payload?.id);
@@ -863,8 +1023,10 @@ function setupPowerTools(electron, deps) {
 
 module.exports = {
   setupPowerTools,
+  bufferToBase32,
   generateTotp,
   parseOtpAuthUri,
+  parseOtpMigrationUri,
   generateSecurePassword,
   parseSshConfig,
   validateSshTunnelSpec
