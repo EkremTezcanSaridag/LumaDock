@@ -850,3 +850,213 @@ test('platform polish: PrintScreen exclusion, dark scrollbars, zero emojis, unlo
   assert.ok(/isHexColor/.test(funJs) && /type="color"/.test(funJs), 'Buddy must support unlimited custom HEX colors');
   assert.ok(/statusSadUntil/.test(funJs) && !/hungry\(\)\s*&&\s*prefs\.faces/.test(funJs), 'Buddy must not stay permanently sad');
 });
+
+test('dev-kit cron explainer, regex tester, encrypted vault backup and smart clipboard helpers work accurately', () => {
+  const { explainCron, nextCronRuns, testRegex, encryptVaultBackup, decryptVaultBackup } = require(path.join(ROOT, 'src/shared/dev-kit.cjs'));
+  const { jsonToTypeScript, nearestTailwindColor, analyzeClipboardContent } = require(path.join(ROOT, 'src/shared/content-detective.cjs'));
+  const assertRejectsSync = (fn, re) => {
+    let threw = false;
+    try { fn(); } catch (e) { threw = true; if (re) assert.match(String(e.message || e), re); }
+    assert.equal(threw, true);
+  };
+
+  const cr = explainCron('*/15 9-17 * * 1-5');
+  assert.equal(cr.ok, true);
+  assert.match(cr.summary, /Every 15 minute/);
+  const runs = nextCronRuns('0 12 * * *', 3, new Date('2026-11-28T10:30:00Z'));
+  assert.equal(runs.ok, true);
+  assert.deepEqual(runs.runs, [
+    '2026-11-28 12:00 UTC',
+    '2026-11-29 12:00 UTC',
+    '2026-11-30 12:00 UTC'
+  ]);
+  assert.equal(explainCron('bad cron').ok, false);
+
+  const rx = testRegex('/(\\w+)@(\\w+\\.com)/g', 'g', 'hi alice@example.com and bob@test.com');
+  assert.equal(rx.ok, true);
+  assert.equal(rx.count, 2);
+  assert.deepEqual(rx.matches[0].groups, ['alice', 'example.com']);
+  assert.equal(testRegex('(?<bad', 'g', 'x').ok, false);
+
+  const enc = encryptVaultBackup({ totp: [{ issuer: 'GH', secret: 'JBSWY3DPEHPK3PXP' }], secrets: [{ name: 'API', value: 'sec' }] }, 'super-secret-pass');
+  const dec = decryptVaultBackup(enc, 'super-secret-pass');
+  assert.equal(dec.totp[0].issuer, 'GH');
+  assert.equal(dec.secrets[0].value, 'sec');
+  assertRejectsSync(() => decryptVaultBackup(enc, 'wrong-pass'), /Wrong passphrase/);
+  const parsedEnc = JSON.parse(enc);
+  parsedEnc.data = Buffer.from('tampered').toString('base64');
+  assertRejectsSync(() => decryptVaultBackup(JSON.stringify(parsedEnc), 'super-secret-pass'), /Wrong passphrase/);
+
+  const ts = jsonToTypeScript({ id: 1, user: { name: 'Ada', active: true }, tags: ['a', 'b'] }, 'Payload');
+  assert.match(ts, /export interface Payload/);
+  assert.match(ts, /export interface User/);
+  const tw = nearestTailwindColor([52, 211, 153]);
+  assert.equal(tw.name, 'emerald-400');
+
+  const jsonClip = analyzeClipboardContent('{"id":42,"ok":true}');
+  assert.equal(jsonClip.actions.includes('copy-ts'), true);
+  assert.match(jsonClip.meta.tsInterface, /id: number/);
+
+  const colorClip = analyzeClipboardContent('#34D399');
+  assert.equal(colorClip.actions.includes('copy-tailwind'), true);
+  assert.equal(colorClip.meta.tailwind, 'emerald-400');
+  assert.ok(['AA', 'AAA', 'Low'].includes(colorClip.meta.wcag));
+});
+
+test('IPC contracts, updater fail-closed checksum, public GitHub calendar parser and layout consolidation pass', async () => {
+  const os = require('node:os');
+  const crypto = require('node:crypto');
+  const { parsePublicContributionsHtml, setupGitHub } = require(path.join(ROOT, 'src/main/github-main.cjs'));
+  const { setupPowerTools, validateSshTunnelSpec } = require(path.join(ROOT, 'src/main/power-tools-main.cjs'));
+  const { verifyInstallerChecksum } = require(path.join(ROOT, 'src/main/settings-app-main.cjs'));
+
+  // 1. Fail-closed updater checksum verification
+  const payload = Buffer.from('fake-installer-binary');
+  const sha = crypto.createHash('sha256').update(payload).digest('hex');
+  assert.equal(await verifyInstallerChecksum({
+    buf: payload,
+    installerAsset: { name: 'LumaDock-Setup.exe', digest: `sha256:${sha}` },
+    assets: []
+  }), true);
+  await assert.rejects(
+    () => verifyInstallerChecksum({ buf: payload, installerAsset: { name: 'LumaDock-Setup.exe' }, assets: [] }),
+    /checksum|doğrulama toplamı/i
+  );
+  await assert.rejects(
+    () => verifyInstallerChecksum({
+      buf: payload,
+      installerAsset: { name: 'LumaDock-Setup.exe' },
+      assets: [{ name: 'SHA256SUMS.txt', url: 'https://example.com/SHA256SUMS.txt' }],
+      fetchText: async () => { throw new Error('network down'); }
+    }),
+    /checksum|doğrulama toplamı/i
+  );
+
+  // 2. GitHub public HTML contributions parser
+  const cal = parsePublicContributionsHtml(
+    '<table><tr><td id="day-1" data-date="2026-11-26" data-level="2"></td><td id="day-2" data-date="2026-11-27" data-level="4"></td></tr></table>' +
+    '<tool-tip for="day-1">4 contributions on Nov 26.</tool-tip><tool-tip for="day-2">12 contributions on Nov 27.</tool-tip>'
+  );
+  assert.equal(cal.days.length, 2);
+  assert.equal(cal.days[0].count, 4);
+  assert.equal(cal.days[1].count, 12);
+
+  // 3. SSH tunnel spec validation
+  assert.equal(validateSshTunnelSpec({ host: 'prod-box', localPort: 5432, remoteHost: '127.0.0.1', remotePort: 5432 }).host, 'prod-box');
+  assert.throws(() => validateSshTunnelSpec({ host: '-oProxyCommand=evil', localPort: 5432, remotePort: 5432 }), /Invalid SSH host/);
+  assert.throws(() => validateSshTunnelSpec({ host: 'prod-box', localPort: 80, remotePort: 5432 }), /Local port/);
+
+  // 4. Mock Electron IPC contract checks for PowerTools & GitHub
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lumadock-ipc-'));
+  try {
+    const handlers = new Map();
+    const store = new Map();
+    const mockElectron = {
+      app: { getPath: () => tmpDir, lumadockMonitor: { projects: () => [] } },
+      clipboard: { writeText: () => {}, readText: () => '', clear: () => {} },
+      dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+      safeStorage: { isEncryptionAvailable: () => false },
+      shell: { openPath: async () => '', openExternal: async () => {} },
+      net: { fetch: globalThis.fetch },
+      BrowserWindow: { getAllWindows: () => [] }
+    };
+    const deps = {
+      handle: (ch, fn) => handlers.set(ch, async p => ({ ok: true, ...(await fn(p)) })),
+      handleBoth: (ch, fn) => handlers.set(ch, async p => ({ ok: true, ...(await fn(p)) })),
+      send: () => {},
+      readJson: (k, fb) => (store.has(k) ? store.get(k) : fb),
+      writeJson: (k, v) => store.set(k, v),
+      devTools: { lanIpv4Address: () => '127.0.0.1' },
+      suppressClipHistory: () => {},
+      onAppQuit: () => {}
+    };
+    setupPowerTools(mockElectron, deps);
+    setupGitHub(mockElectron, deps);
+
+    const pw = await handlers.get('power:password-gen')({ length: 16 });
+    assert.equal(pw.ok, true);
+    assert.equal(pw.password, pw.value);
+    assert.equal(pw.password.length, 16);
+
+    const sec = await handlers.get('power:secret-add')({ name: 'TOKEN', category: 'API Key', value: 'abc' });
+    assert.equal(sec.ok, true);
+    assert.equal(sec.items[0].category, 'API Key');
+
+    const wh = await handlers.get('power:webhook-status')();
+    assert.equal(wh.active, wh.running);
+    assert.ok(Array.isArray(wh.logs) && Array.isArray(wh.events));
+
+    const profs = await handlers.get('power:profiles-save')({ name: 'WebApp', url: 'http://localhost:3000' });
+    assert.equal(profs.items.length, 1);
+    const profDel = await handlers.get('power:profiles-del')({ id: profs.items[0].id });
+    assert.equal(profDel.items.length, 0);
+
+    const kitCron = await handlers.get('power:dev-kit')({ mode: 'cron', expr: '*/15 * * * *' });
+    assert.equal(kitCron.ok, true);
+    assert.equal(kitCron.runs.length, 5);
+
+    await assert.rejects(
+      () => handlers.get('power:launcher-run')({ kind: 'app', target: 'C:\\Windows\\System32\\not-indexed.exe' }),
+      /allowlist/i
+    );
+
+    const mockNet = {
+      fetch: async url => {
+        const s = String(url);
+        if (s.includes('/contributions')) {
+          return {
+            ok: true,
+            text: async () => '<table><tr><td data-date="2026-11-27" data-level="3"></td><td data-date="2026-11-28" data-level="4"></td></tr></table>'
+          };
+        }
+        if (s.includes('/users/octocat/repos')) return { ok: true, json: async () => [] };
+        if (s.includes('/users/octocat/received_events')) return { ok: true, json: async () => [] };
+        if (s.includes('/users/octocat')) {
+          return { ok: true, json: async () => ({ login: 'octocat', name: 'The Octocat', avatar_url: '', followers: 10 }) };
+        }
+        if (s.includes('review-requested')) {
+          return { ok: true, json: async () => ({ items: [{ number: 7, title: 'Review PR', repository_url: 'https://api.github.com/repos/o/r', html_url: 'https://github.com/o/r/pull/7', draft: false, updated_at: '' }] }) };
+        }
+        return { ok: true, json: async () => ({ items: [] }) };
+      }
+    };
+    const ghHandlers = new Map();
+    const ghStore = new Map();
+    setupGitHub({ ...mockElectron, net: mockNet }, {
+      ...deps,
+      handleBoth: (ch, fn) => ghHandlers.set(ch, async p => ({ ok: true, ...(await fn(p)) })),
+      readJson: (k, fb) => (ghStore.has(k) ? ghStore.get(k) : fb),
+      writeJson: (k, v) => ghStore.set(k, v)
+    });
+    await ghHandlers.get('github:config-set')({ username: 'octocat' });
+    const ghSummary = await ghHandlers.get('github:summary')({ force: true });
+    assert.equal(ghSummary.ok, true);
+    assert.equal(ghSummary.username, 'octocat');
+    assert.ok(ghSummary.days.length >= 2);
+    assert.equal(ghSummary.reviewPrs.length, 1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 5. Static checks: centralized layout mount, overlay sender checks, github auth & no_username, and overlay scripts
+  const vm = require('node:vm');
+  for (const rel of ['src/ui/snip.html', 'src/ui/eyedropper.html', 'src/ui/pin.html']) {
+    const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+    assert.ok(scripts.length >= 1, `Expected script in ${rel}`);
+    scripts.forEach((m, i) => new vm.Script(m[1], { filename: `${rel}#${i}` }));
+  }
+  const ghMain = fs.readFileSync(path.join(ROOT, 'src/main/github-main.cjs'), 'utf8');
+  assert.doesNotMatch(ghMain, /gh_cli/);
+  assert.match(ghMain, /auth\.source === 'gh'/);
+  assert.match(ghMain, /ok: false,\s*error: 'no_username'/);
+  const snipMain = fs.readFileSync(path.join(ROOT, 'src/main/snip-pin-main.cjs'), 'utf8');
+  assert.match(snipMain, /isSnipSender/);
+  assert.match(snipMain, /isEyeSender/);
+  assert.match(snipMain, /isPinSender/);
+  for (const uiFile of ['command-ui.js', 'github-ui.js', 'power-tools-ui.js', 'dock-studio-ui.js', 'tools-ui.js', 'focus-ui.js', 'extras-ui.js']) {
+    const src = fs.readFileSync(path.join(ROOT, 'src/ui', uiFile), 'utf8');
+    assert.match(src, /window\.__lumadockPage\.mount/, `${uiFile} should use centralized __lumadockPage.mount`);
+  }
+});
+
